@@ -86,6 +86,7 @@ export class Game {
   private showcase = new THREE.Scene()
   private previewFog = new THREE.Fog(0x101116, 5, 10)
   private lastPreview = -1
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   private revealAt = 0
   private stage = new THREE.Mesh(new THREE.PlaneGeometry(12, 8), new THREE.ShaderMaterial({
     uniforms: { t: { value: 0 } },
@@ -890,7 +891,6 @@ export class Game {
     if (!width || !height) return
     const compact = width <= 760
     const camera = this.previewCamera
-    this.stage.material.uniforms.t.value = this.time
     this.previewFog.near = compact ? 12 : 5
     this.previewFog.far = this.previewFog.near + 5
     this.showcase.fog = this.previewFog
@@ -899,24 +899,26 @@ export class Game {
     camera.setViewOffset(width, height, compact ? 0 : width * 0.235, compact ? height * 0.275 : 0, width, height)
     this.roster.forEach((rig, i) => { rig.root.visible = i === this.previewIndex })
     const { root, torso, arms, head, legs } = this.roster[this.previewIndex]
-    const breath = Math.sin(this.time * 2)
     root.scale.setScalar(BOT_TYPES[this.previewIndex].s)
     if (this.lastPreview !== this.previewIndex) {
       this.lastPreview = this.previewIndex
       this.revealAt = this.time
     }
-    const age = this.time - this.revealAt
+    const age = this.reducedMotion.matches ? 2 : Math.min(2, this.time - this.revealAt)
+    const pose = age * (1 - age / 4)
+    this.stage.material.uniforms.t.value = pose
+    const breath = Math.sin(pose * Math.PI)
     const enter = Math.exp(-age * 8) * Math.cos(age * 7)
-    root.rotation.y = .62 + Math.sin(this.time * .6) * .12 - enter * .86
-    torso.rotation.y = .045 * Math.sin(this.time * .85) - .18 * enter
+    root.rotation.y = .62 + pose * .08 - enter * .86
+    torso.rotation.y = .045 * pose - .18 * enter
     torso.rotation.z = -.04 + breath * .009
     head.rotation.x = .055 + .19 * enter - breath * .015
     legs[0].hip.rotation.x = -.16
     legs[0].knee.rotation.x = .23
     torso.position.y = 0.83 + breath * 0.012
     arms.rotation.x = .24 + breath * .025 + enter * .36
-    arms.rotation.z = -.09 + .018 * Math.sin(this.time * 1.6)
-    head.rotation.y = -0.32 + Math.sin(this.time * 0.85) * 0.16
+    arms.rotation.z = -.09 + .018 * breath
+    head.rotation.y = -.32 + pose * .12
     legs[0].hip.rotation.z = -0.13
     legs[1].hip.rotation.z = 0.13
     this.renderer.render(this.showcase, camera)
@@ -944,9 +946,15 @@ export class Game {
       if (this.camera.fov !== 60) { this.camera.fov = 60; this.camera.updateProjectionMatrix() }
       if (this.state === 'over') this.updateFx(dt)
     }
+    if (this.state === 'menu') {
+      if (this.previewIndex === this.lastPreview && this.time - this.revealAt >= 2.1) return
+      this.renderer.clear()
+      this.renderShowcase()
+      return
+    }
+    this.lastPreview = -1
     this.renderer.clear()
-    if (this.state === 'menu') this.renderShowcase()
-    else this.renderer.render(this.scene, this.camera)
+    this.renderer.render(this.scene, this.camera)
     if (this.state === 'play' && this.vm.visible) {
       this.renderer.clearDepth()
       this.renderer.render(this.vmScene, this.camera)
@@ -1198,6 +1206,7 @@ export class Game {
   resize = () => {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight
     this.renderer.setSize(w, h, false)
+    this.lastPreview = -1
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
   }

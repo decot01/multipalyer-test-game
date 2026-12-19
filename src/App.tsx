@@ -79,6 +79,7 @@ export default function App() {
   const [section, setSection] = useState('Играть')
   const [room, setRoom] = useState('')
   const [code, setCode] = useState('')
+  const [invalidCode, setInvalidCode] = useState(false)
   const screenRef = useRef<'menu' | 'play' | 'over'>('menu')
   const [screen, setScreenState] = useState<'menu' | 'play' | 'over'>('menu')
   const [paused, setPaused] = useState(false)
@@ -369,11 +370,11 @@ export default function App() {
                 <div className="screen-body" key={section}>
                 {section === 'Играть' && <>
                   <div className="solo-row">
-                    <div><h2>Выживание</h2><p>Волны ботов</p></div>
+                    <div><h2>Выживание</h2><p>Один против волн ботов</p></div>
                     <button className="primary" disabled={!ready} onClick={() => play()}>{ready ? 'В бой' : 'Загрузка…'}</button>
                   </div>
                   <div className="duel-options">
-                    <h2>Дуэль <span>1 × 1</span></h2>
+                    <h2>Дуэль 1 на 1</h2>
                     <div className="room-fields">
                       <label>Раундов<select value={rounds} onChange={e => setRounds(Number(e.target.value))}>
                         {Array.from({ length: 15 }, (_, i) => <option key={i}>{i + 1}</option>)}
@@ -384,12 +385,24 @@ export default function App() {
                     </div>
                     <button className="primary" disabled={!ready} onClick={() => play('')}>Создать дуэль</button>
                   </div>
-                  <form onSubmit={e => { e.preventDefault(); if (ready && code.length === 6) play(code) }}>
-                    <label htmlFor="room-code">Войти по коду</label>
+                  <form onSubmit={e => {
+                    e.preventDefault()
+                    if (code.length !== 6) {
+                      setInvalidCode(true)
+                      e.currentTarget.querySelector('input')?.focus()
+                    } else if (ready) play(code)
+                  }}>
+                    <label htmlFor="room-code">Код комнаты</label>
                     <div className="join-row">
-                      <input id="room-code" placeholder="6 цифр" inputMode="numeric" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-                      <button disabled={!ready || code.length !== 6}>Войти →</button>
+                      <input id="room-code" placeholder="6 цифр" inputMode="numeric" value={code}
+                        aria-invalid={invalidCode} aria-describedby={invalidCode ? 'code-error' : undefined}
+                        onChange={e => {
+                          setCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                          setInvalidCode(false)
+                        }} />
+                      <button disabled={!ready}>Войти</button>
                     </div>
+                    {invalidCode && <p id="code-error" role="alert">Введи все 6 цифр кода комнаты.</p>}
                   </form>
                 </>}
                 {section === 'Враги' && <div className="enemy-guide">
