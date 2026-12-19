@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: block-rivals-duel
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node server.mjs
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22.18.0"
