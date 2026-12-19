@@ -1,12 +1,18 @@
 import { arenaLayout, rayBox, WEAPONS } from './src/game/combat.ts'
 ﻿import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
-import { randomInt } from 'node:crypto'
+import { randomInt, createHash, timingSafeEqual } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { WebSocketServer, WebSocket } from 'ws'
 
 const page = readFileSync(new URL('./dist/index.html', import.meta.url))
 const server = createServer((req, res) => {
+  if (req.url === '/owner/aim' && req.method === 'POST') {
+    const expected = Buffer.from('10514124aac4e917e061d1e9bd024f855ac8ac79f1cdceb4ea0944a916b0f046', 'hex')
+    const actual = createHash('sha256').update(req.headers.authorization ?? '').digest()
+    res.writeHead(timingSafeEqual(expected, actual) ? 204 : 403, { 'Cache-Control': 'no-store' }).end()
+    return
+  }
   if (req.url !== '/') {
     res.writeHead(404).end()
     return

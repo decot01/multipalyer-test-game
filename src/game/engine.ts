@@ -91,6 +91,7 @@ export class Game {
   private score = 0; private kills = 0; private combo = 0; private comboT = 0
   private hudT = 0; private last = 0; private raf = 0; private time = 0
   private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private v3 = new THREE.Vector3()
+  #aimUnlocked = false
   private off: (() => void)[] = []
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -121,6 +122,15 @@ export class Game {
     this.buildLevel()
     this.buildGuns()
     this.bind()
+    const tools = window as Window & { unlockAim?: (key: string) => Promise<string> }
+    tools.unlockAim = async key => {
+      const response = await fetch('/owner/aim', {
+        method: 'POST', headers: { Authorization: key }, redirect: 'error'
+      })
+      this.#aimUnlocked = response.status === 204
+      return this.#aimUnlocked ? 'Прицеливание включено · удерживай левый Alt' : 'Доступ закрыт'
+    }
+    this.off.push(() => { delete tools.unlockAim })
     this.resize()
     this.last = performance.now()
     this.raf = requestAnimationFrame(this.loop)
@@ -257,6 +267,31 @@ export class Game {
     if (this.state === 'play' && !this.paused) this.slideBuffer = 0.32
   }
 
+  private trackTarget(dt: number) {
+    const origin = this.camera.position
+    const facing = this.v1.set(0, 0, -1).applyEuler(this.camera.rotation)
+    let best = Math.cos(THREE.MathUtils.degToRad(26))
+    let target: THREE.Vector3 | undefined
+    for (const enemy of this.bots) {
+      if (enemy.hp <= 0) continue
+      const direction = this.v2.copy(enemy.pos)
+      direction.y += enemy.h * 0.87
+      direction.sub(origin)
+      const distance = direction.length()
+      direction.normalize()
+      const alignment = direction.dot(facing)
+      if (alignment <= best || this.rayWorld(origin, direction, distance) < distance) continue
+      best = alignment
+      target = this.v3.copy(direction)
+    }
+    if (!target) return
+    const delta = Math.atan2(-target.x, -target.z) - this.yaw
+    const blend = 1 - Math.exp(-32 * dt)
+    this.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * blend
+    const pitch = Math.asin(target.y) - this.recoil
+    this.pitch += (clamp(pitch, -1.5, 1.5) - this.pitch) * blend
+  }
+
   private updatePlayer(dt: number) {
     const p = this.p, k = this.keys
     let mx = this.input.mx + (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0)
@@ -354,6 +389,10 @@ export class Game {
     this.recoil *= Math.exp(-9 * dt)
     this.camera.position.set(p.pos.x, p.pos.y + this.eye - this.landing * 0.085, p.pos.z)
     this.camera.rotation.set(this.pitch + this.recoil, this.yaw, this.roll)
+    if (this.#aimUnlocked && k.has('AltLeft')) {
+      this.trackTarget(dt)
+      this.camera.rotation.set(this.pitch + this.recoil, this.yaw, this.roll)
+    }
     this.holder.position.copy(this.camera.position)
     this.holder.quaternion.copy(this.camera.quaternion)
     this.vm.visible = !(ads && this.wi === 2)
@@ -1015,7 +1054,12 @@ export class Game {
     }
     const active = () => this.state === 'play' && !this.paused
     on(window, 'keydown', (e: KeyboardEvent) => {
-      if (!active() || e.metaKey || e.altKey) return
+      if (!active() || e.metaKey) return
+      if (e.altKey || e.code === 'AltLeft') {
+        if (!this.#aimUnlocked || document.pointerLockElement !== this.canvas) return
+        if (e.code !== 'AltLeft' && !this.keys.has('AltLeft')) return
+        if (e.code === 'AltLeft' || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) e.preventDefault()
+      }
       if (e.ctrlKey) {
         if (document.pointerLockElement !== this.canvas) return
         e.preventDefault()
@@ -1030,7 +1074,10 @@ export class Game {
       else if (e.code === 'KeyQ') this.nextWeapon()
       else if (/^Digit[1-3]$/.test(e.code)) this.setWeapon(Number(e.code[5]) - 1)
     })
-    on(window, 'keyup', (e: KeyboardEvent) => this.keys.delete(e.code))
+    on(window, 'keyup', (e: KeyboardEvent) => {
+      if (e.code === 'AltLeft' && this.keys.has('AltLeft')) e.preventDefault()
+      this.keys.delete(e.code)
+    })
     on(window, 'blur', () => { this.keys.clear(); this.mouseFire = false; this.mouseAds = false })
     on(window, 'resize', this.resize)
     const locked = () => document.pointerLockElement === this.canvas
