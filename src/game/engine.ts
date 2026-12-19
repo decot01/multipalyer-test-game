@@ -22,10 +22,11 @@ interface Ent {
   pos: THREE.Vector3; vel: THREE.Vector3; r: number; h: number
   ground: boolean; wx: number; wz: number; wallT: number; bounced: boolean
 }
-interface BotType { wave: number; tag: string; speed: number; range: number; rate: number; dmg: number; hp: number; color: number; s: number }
+interface BotType { rival?: boolean; wave: number; tag: string; speed: number; range: number; rate: number; dmg: number; hp: number; color: number; s: number }
 interface Bot extends Ent {
   type: BotType; hp: number; maxHp: number; name: string; g: THREE.Group
   rig: ReturnType<Models['soldier']>; bar: THREE.Sprite; cd: number; seen: number; kick: number
+  dashCooldown: number; dashLeft: number; jumpCooldown: number; airJump: boolean; burstLeft: number
   strafe: number; strafeT: number; avoid: number; walk: number; pop: number
 }
 interface Fx { m: THREE.Object3D; vel: THREE.Vector3 | null; life: number; spin: boolean }
@@ -34,7 +35,7 @@ export const BOT_TYPES: BotType[] = [
   { wave: 1, tag: 'СТРЕЛОК', speed: 6, range: 16, rate: 0.5, dmg: 7, hp: 60, color: 0xff153e, s: 1 },
   { wave: 2, tag: 'РАШЕР', speed: 9.5, range: 5, rate: 0.85, dmg: 13, hp: 45, color: 0xff3823, s: 0.95 },
   { wave: 3, tag: 'СНАЙПЕР', speed: 4.5, range: 30, rate: 2.3, dmg: 26, hp: 50, color: 0xed1560, s: 1 },
-  { wave: 5, tag: 'ТАНК', speed: 4.2, range: 9, rate: 0.32, dmg: 6, hp: 190, color: 0xdc1438, s: 1.3 },
+  { wave: 5, tag: 'ВЕКТОР', rival: true, speed: 9, range: 13, rate: 0.14, dmg: 9, hp: 100, color: 0x116fe8, s: 1 },
 ]
 const NAMES = ['xX_Slayer_Xx', 'noob_2015', 'ProGamer228', 'Kirill_YT', 'Dimon4ik', 'sn1per_wolf', 'Masha_UwU', 'Bacon_Hair', 'Guest_1337', 'Vanya_PRO', 'CoolKid_09', 'Shadow_X', 'Arbuz4ik', 'Pelmen_King', 'Kotik_Meow', 'TopDed_77', 'ne_bot_chestno', 'Lagger3000']
 const SPAWNS: [number, number][] = [[19, 8], [19, -8], [-19, 8], [-19, -8], [8, 19], [-8, 19], [8, -19], [-8, -19]]
@@ -85,7 +86,7 @@ export class Game {
   private showcase = new THREE.Scene()
   private previewFog = new THREE.Fog(0xe9e6f4, 5, 12)
   private previewCamera = new THREE.PerspectiveCamera(32, 1, 0.1, 50)
-  private roster = BOT_TYPES.map(type => this.models.soldier(type.color, type.s > 1, type.range >= 30))
+  private roster = BOT_TYPES.map(type => this.models.soldier(type.color, !!type.rival, type.range >= 30))
   private grid = new THREE.GridHelper(40, 80, 0xaaa1c1, 0xcac5d8)
   private podium = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.09, 0.11, 64),
     new THREE.MeshStandardMaterial({ color: 0xf6f5ff }))
@@ -204,9 +205,9 @@ export class Game {
   }
 
   private makeBot(type: BotType): Bot {
-    const rig = this.models.soldier(type.color, type.s > 1, type.range >= 30)
+    const rig = this.models.soldier(type.color, !!type.rival, type.range >= 30)
     const g = rig.root
-    const name = this.duel ? 'СОПЕРНИК' : NAMES[Math.floor(Math.random() * NAMES.length)]
+    const name = this.duel ? 'СОПЕРНИК' : type.rival ? type.tag : NAMES[Math.floor(Math.random() * NAMES.length)]
     const tag = textSprite(name); tag.position.y = 2.45; g.add(tag)
     const bar = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xe9eeeb, fog: false }))
     bar.position.y = 2.12; bar.scale.set(1.2, 0.11, 1); g.add(bar)
@@ -214,6 +215,7 @@ export class Game {
     this.scene.add(g)
     const hp = Math.round(type.hp * (1 + 0.1 * (this.level - 1)))
     return {
+      dashCooldown: 0.6, dashLeft: 0, jumpCooldown: 1.4, airJump: false, burstLeft: 0,
       pos: new THREE.Vector3(), vel: new THREE.Vector3(), r: 0.42 * type.s, h: 1.86 * type.s, ground: false, wx: 0, wz: 0, wallT: 0, bounced: false,
       type, hp, maxHp: hp, name, g, rig, kick: 0, bar, cd: 1, seen: 0, strafe: 1, strafeT: 0, avoid: 0, walk: 0, pop: 0,
     }
@@ -512,7 +514,7 @@ export class Game {
       if (target) {
         const fall = this.wi === 1 ? clamp(1.25 - t / 22, 0.25, 1) : 1
         const h = hits.get(target) ?? { dmg: 0, head: false }
-        h.dmg += shotDamage(this.wi, speed) * fall * (head ? 2 : 1); h.head = h.head || head
+        h.dmg += shotDamage(this.wi, speed, head) * fall; h.head = h.head || head
         hits.set(target, h)
         this.burst(end, target.type.color, 2, 3)
       } else if (t < 220) this.burst(end, 0xffffff, 2, 2.5)
@@ -627,6 +629,41 @@ export class Game {
   }
 
   // ---------- боты ----------
+  private maneuver(b: Bot, dt: number, dist: number, nx: number, nz: number, los: boolean) {
+    b.dashCooldown -= dt
+    b.jumpCooldown -= dt
+    b.dashLeft -= dt
+    if (b.ground) b.airJump = false
+    const facing = this.camera.getWorldDirection(this.v3)
+    const targeted = -nx * facing.x - nz * facing.z > 0.96
+    if (los && b.dashCooldown <= 0 && (targeted || b.pop > 0 || dist < 4)) {
+      // Check both escape lanes before committing to a lateral dash.
+      const side = facing.set(-nz * b.strafe, 0, nx * b.strafe)
+      const origin = b.pos.clone().setY(b.pos.y + 0.8)
+      const clearance = this.rayWorld(origin, side, 5)
+      const opposite = this.rayWorld(origin, side.negate(), 5)
+      if (Math.max(clearance, opposite) > 2) {
+        if (opposite > clearance) b.strafe *= -1
+        else side.negate()
+        b.vel.x = side.x * 23
+        b.vel.z = side.z * 23
+        b.dashLeft = 0.16
+        b.dashCooldown = 2.2
+        b.strafeT = 0.7
+        this.burst(origin, b.type.color, 7, 4)
+      }
+    }
+    if (b.ground && b.jumpCooldown <= 0 && (los || b.avoid > 0)) {
+      b.vel.y = 9.4
+      b.jumpCooldown = 2.8
+      b.airJump = true
+    } else if (b.airJump && !b.ground && b.vel.y < 0 && (targeted || this.p.pos.y > b.pos.y)) {
+      b.vel.y = 8.5
+      b.airJump = false
+      b.strafe *= -1
+    }
+  }
+
   private updateBots(dt: number) {
     const p = this.p, eye = this.v1, dir = this.v2
     const acc = Math.min(0.2 + 0.045 * this.level, 0.8)
@@ -645,7 +682,9 @@ export class Game {
       if (b.strafeT <= 0) { b.strafe = Math.random() < 0.5 ? -1 : 1; b.strafeT = 0.8 + Math.random() * 1.8 }
       if (b.wallT > 0.2) b.avoid = 0.7
       const retreat = los && b.hp < b.maxHp * 0.35 && dist < b.type.range
-      const fwd = retreat ? -1 : !los || dist > b.type.range ? 1 : dist < b.type.range * 0.5 ? -0.7 : 0
+      const pressure = b.type.rival && (this.reloadT > 0 || this.hp <= 35)
+      const range = pressure ? 5 : b.type.range
+      const fwd = retreat ? -1 : !los || dist > range ? 1 : dist < range * 0.5 ? -0.7 : 0
       let fx = nx * fwd - nz * b.strafe * 0.7, fz = nz * fwd + nx * b.strafe * 0.7
       if (b.avoid > 0) {
         fx = -nz * b.strafe + nx * 0.35; fz = nx * b.strafe + nz * 0.35
@@ -661,27 +700,48 @@ export class Game {
           fz += sz * push
         }
       }
-      const fl = Math.hypot(fx, fz) || 1, sp = b.type.speed * spd, a = Math.min(1, dt * 6)
-      b.vel.x += ((fx / fl) * sp - b.vel.x) * a
-      b.vel.z += ((fz / fl) * sp - b.vel.z) * a
+      if (b.type.rival) {
+        this.maneuver(b, dt, dist, nx, nz, los)
+        const close = dist < (b.rig.scatter.visible ? 8 : 6)
+        if (close !== b.rig.scatter.visible) {
+          b.rig.scatter.visible = close
+          b.rig.barrel.visible = !close
+          b.burstLeft = 0
+          b.cd = Math.max(0.25, b.cd)
+        }
+      }
+      if (b.dashLeft <= 0) {
+        const fl = Math.hypot(fx, fz) || 1, sp = b.type.speed * spd, a = Math.min(1, dt * 6)
+        b.vel.x += ((fx / fl) * sp - b.vel.x) * a
+        b.vel.z += ((fz / fl) * sp - b.vel.z) * a
+      }
       b.vel.y -= GRAV * dt
       b.bounced = false
       this.move(b, dt)
       if (b.pos.y < -20) b.pos.set(0, 4, 0)
 
       b.cd -= dt
-      if (los && b.seen > 0.5 && b.cd <= 0) {
-        b.cd = b.type.rate * (0.8 + Math.random() * 0.4)
+      if (los && b.seen > (b.type.rival ? 0.28 : 0.5) && b.cd <= 0 && b.dashLeft <= 0) {
+        const shotgun = b.rig.scatter.visible
+        if (shotgun) b.cd = 0.9
+        else if (b.type.rival) {
+          if (!b.burstLeft) b.burstLeft = 3
+          b.burstLeft--
+          b.cd = b.burstLeft ? b.type.rate : 0.85
+        } else b.cd = b.type.rate * (0.8 + Math.random() * 0.4)
         const chance = acc * clamp(1 - hs / 34, 0.35, 1) * clamp(1.15 - dist / 70, 0.45, 1) * (this.dashT > 0 ? 0.3 : 1) * (p.ground ? 1 : 0.8) * (this.sliding ? 0.8 : 1)
-        const hit = Math.random() < chance
+        const hit = Math.random() < (b.type.rival ? Math.min(0.85, chance * 1.55) : chance)
         const to = this.v3.copy(this.camera.position)
         to.y -= 0.35
         if (!hit) to.add(dir.set((Math.random() - 0.5) * 2.4, (Math.random() - 0.3) * 1.6, (Math.random() - 0.5) * 2.4))
         eye.addScaledVector(dir.set(nx, 0, nz), 0.8)
-        this.tracer(eye, to, 0xff3259)
+        this.tracer(eye, to, b.type.rival ? 0x55ccff : 0xff3259)
+        if (shotgun) {
+          for (const sign of [-1, 1]) this.tracer(eye, dir.copy(to).addScalar(sign * 0.24), 0x55ccff)
+        }
         b.kick = 1
         sfx.enemy(clamp(1.2 - dist / 45, 0.25, 1))
-        if (hit) this.hurt(b.type.dmg * (1 + 0.04 * (this.level - 1)))
+        if (hit) this.hurt((shotgun ? 22 : b.type.dmg) * (1 + 0.04 * (this.level - 1)))
       }
       b.g.position.copy(b.pos)
       b.g.rotation.y = Math.atan2(dx, dz)
@@ -729,8 +789,10 @@ export class Game {
   }
 
   private spawnBot() {
-    const pool = BOT_TYPES.filter(type => type.wave <= this.level)
-    const b = this.makeBot(pool[Math.floor(Math.random() * pool.length)])
+    const pool = BOT_TYPES.filter(type => !type.rival && type.wave <= this.level)
+    const rival = BOT_TYPES.find(type => type.rival && type.wave <= this.level)
+    const finalSpawn = this.toSpawn === 1 && rival
+    const b = this.makeBot(finalSpawn || pool[Math.floor(Math.random() * pool.length)])
     const far = SPAWNS.filter(([x, z]) => Math.hypot(x - this.p.pos.x, z - this.p.pos.z) > 20)
     const [x, z] = (far.length ? far : SPAWNS)[Math.floor(Math.random() * (far.length || SPAWNS.length))]
     b.pos.set(x + Math.random() - 0.5, 0.05, z + Math.random() - 0.5)
@@ -746,7 +808,7 @@ export class Game {
     this.spawnT = 1.6
     this.inter = 0
     sfx.level()
-    this.onEvent({ type: 'banner', text: `УРОВЕНЬ ${n}`, sub: n === 1 ? 'Уничтожь всех ботов' : n === 2 ? 'Появились рашеры' : n === 3 ? 'Берегись снайперов' : n === 5 ? 'Танки на арене' : `Врагов: ${this.toSpawn}` })
+    this.onEvent({ type: 'banner', text: `УРОВЕНЬ ${n}`, sub: n === 1 ? 'Уничтожь всех ботов' : n === 2 ? 'Появились рашеры' : n === 3 ? 'Берегись снайперов' : n === 5 ? 'В конце волны появится Вектор' : `Врагов: ${this.toSpawn}` })
   }
 
   private updateWaves(dt: number) {
@@ -803,7 +865,7 @@ export class Game {
     this.roster.forEach((rig, i) => { rig.root.visible = i === this.previewIndex })
     const { root, torso, arms, head, legs } = this.roster[this.previewIndex]
     const breath = Math.sin(this.time * 2)
-    root.scale.setScalar(BOT_TYPES[this.previewIndex].s > 1 ? 1.12 : BOT_TYPES[this.previewIndex].s)
+    root.scale.setScalar(BOT_TYPES[this.previewIndex].s)
     root.rotation.y = 0.62 + Math.sin(this.time * 0.6) * 0.12
     torso.position.y = 0.83 + breath * 0.012
     arms.rotation.x = 0.28 + breath * 0.025

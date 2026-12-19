@@ -84,11 +84,11 @@ export class Models {
     return { gun, hand, magazine, bolt }
   }
 
-  soldier(trim: number, heavy: boolean, sniper: boolean) {
+  soldier(trim: number, rival: boolean, sniper: boolean) {
     const root = new THREE.Group()
     const torso = joint(root, 0, 0.83, 0)
     this.piece(torso, undersuit, 0.46, 0.58, 0.31, 0, 0.22, 0)
-    this.piece(torso, trim, heavy ? 0.64 : 0.53, 0.35, 0.38, 0, 0.37, 0)
+    this.piece(torso, trim, 0.53, 0.35, 0.38, 0, 0.37, 0)
     this.piece(torso, rubber, 0.29, 0.16, 0.045, 0, 0.39, 0.19)
     this.piece(torso, ceramic, 0.15, 0.024, 0.018, 0, 0.39, 0.22)
     this.piece(torso, steel, 0.49, 0.1, 0.34, 0, 0.025, 0)
@@ -101,7 +101,14 @@ export class Models {
     for (const side of [-1, 1]) {
       this.piece(head, undersuit, 0.065, 0.177, 0.144, side * 0.197, 0.135, -0.032)
       this.piece(torso, rubber, 0.108, 0.136, 0.087, side * 0.161, 0.09, 0.184)
-      if (heavy) this.piece(torso, steel, 0.19, 0.43, 0.18, side * 0.155, 0.29, -0.225)
+      if (rival) {
+        const jet = joint(torso, side * 0.29, 0.4, -0.21)
+        jet.rotation.z = -side * 0.37
+        this.piece(jet, rubber, 0.14, 0.54, 0.17, 0, 0, 0)
+        this.piece(jet, trim, 0.11, 0.31, 0.18, 0, 0.15, 0)
+        this.piece(jet, ceramic, 0.095, 0.07, 0.13, 0, -0.27, 0)
+        this.piece(head, trim, 0.045, 0.26, 0.07, side * 0.187, 0.29, -0.08).rotation.x = -0.5
+      }
     }
     if (sniper) {
       this.piece(head, steel, 0.104, 0.104, 0.108, 0.1, 0.174, 0.234, true)
@@ -119,16 +126,21 @@ export class Models {
     const arms = joint(torso, 0, 0.44, 0)
     for (const side of [-1, 1]) {
       this.piece(arms, undersuit, 0.16, 0.33, 0.17, side * 0.31, -0.11, 0.08).rotation.x = -0.5
-      this.piece(arms, trim, heavy ? 0.29 : 0.21, 0.2, 0.26, side * 0.33, 0, 0.04)
+      this.piece(arms, trim, 0.21, 0.2, 0.26, side * 0.33, 0, 0.04)
       this.piece(arms, trim, 0.15, 0.15, 0.42, side * 0.205, -0.16, 0.31).rotation.set(-0.45, -side * 0.57, 0)
     }
     this.piece(arms, rubber, 0.15, 0.17, 0.49, 0, -0.035, 0.44)
-    this.piece(arms, steel, 0.075, 0.075, sniper ? 0.58 : 0.26, 0, -0.02, 0.755, true)
+    const barrel = this.piece(arms, steel, 0.075, 0.075, sniper ? 0.58 : 0.26, 0, -0.02, 0.755, true)
+    const scatter = joint(arms, 0, 0, 0)
+    scatter.visible = false
+    if (rival) {
+      for (const side of [-1, 1]) this.piece(scatter, trim, 0.09, 0.09, 0.2, side * 0.05, 0, 0.72, true)
+    }
     const armor = this.finishes.get(trim)!
     armor.emissive.setHex(trim)
     armor.emissiveIntensity = 0.55
     armor.roughness = 0.32
-    return { root, legs, torso, arms, head }
+    return { root, legs, torso, arms, head, barrel, scatter }
   }
 
   dispose() {
