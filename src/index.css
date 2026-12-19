@@ -318,3 +318,64 @@ input[type="range"] {
   .lobby *, .console-panel, .console-panel *, .arsenal-slot { animation:none; transition:none; }
   .lobby button:enabled:active,.console-panel button:active { transform:none; }
 }
+
+.lobby {
+  display:grid; grid-template-columns:45% 55%; grid-template-rows:1fr auto 1fr;
+  padding:5vh 0; background:linear-gradient(90deg,#0d0e12 0%,#0d0e12ef 29%,transparent 60%);
+}
+.workspace { display:contents; }
+.masthead,.lobby-content { grid-column:1; margin-left:6vw; width:min(36vw,570px); }
+.masthead { align-self:end; height:auto; border:0; background:none; padding:0 0 5vh; }
+.masthead h1 { font-size:min(8vw,14vh); line-height:.83; }
+.masthead h1::before { display:none; }
+.masthead h1 span { display:block; }
+.masthead > span { position:absolute; top:4vh;right:4vw; background:#101116; padding:8px 14px; color:white; }
+.lobby-content { grid-row:2; min-height:0; }
+.lobby[data-home=true] .lobby-content,.lobby nav { background:none; border:0; }
+.lobby[data-home=false] h1 { font-size:clamp(24px,3vw,48px); }
+.lobby[data-home=false] h1 span { display:inline; }
+.showcase-controls { grid-column:2;grid-row:1/4; margin:0 8% 0 0; }
+.lobby nav { display:grid; grid-template-columns:1fr; gap:12px; }
+.lobby nav button::after { display:none; }
+.lobby nav .mode {
+  display:flex; text-align:left; align-items:center; gap:5%; padding:clamp(14px,2.4vh,30px) 5%;
+  font-size:clamp(21px,2vw,34px); font-weight:850; letter-spacing:-.03em;
+  line-height:1.15; background:#22252d; color:white; border-left:4px solid #878c97;
+}
+.mode svg { width:11%; fill:none; stroke:currentColor; stroke-width:3; flex:none; }
+.mode small { display:block; margin-top:5px; font-size:clamp(13px,1vw,17px); font-weight:500; letter-spacing:0; }
+.lobby nav .solo { background:var(--accent); color:#111216; border-color:#ffda91; }
+.lobby nav .mode:hover { transform:translateX(5px); background:#343943; }
+.lobby nav .solo:hover { background:#ffd88e; }
+.utilities,.subhead { display:flex; align-items:center; justify-content:space-between; }
+.lobby .utilities button { color:#eee; font-size:clamp(13px,1vw,17px); flex:auto; padding:14px 0; }
+.subhead { padding:8px 5%; border-bottom:1px solid var(--line); }
+.subhead button { color:var(--accent); min-height:44px; }
+.subhead button:hover { color:white; }
+.lobby[data-home=false] .masthead { padding-bottom:3vh; }
+.lobby .duel-options .primary { color:#101116;background:var(--accent); }
+@media(min-width:761px) and (max-width:1100px) {
+  .masthead,.lobby-content { width:41vw; margin-left:3vw; }
+  .enemy-picker { grid-template-columns:1fr 1fr; }
+  .lobby .duel-options,.lobby form { padding:16px; }
+}
+@media(max-width:760px) {
+  .lobby { display:block; padding:0; background:none; }
+  .masthead,.lobby-content { width:100%;margin:0; }
+  .lobby .masthead { height:54px;padding:0 4%;background:#101116; }
+  .lobby .masthead h1 { font-size:22px; }
+  .masthead h1 span { display:inline; }
+  .masthead > span { position:static; padding:0; }
+  .showcase-controls { margin:max(90px,calc(44dvh - 98px)) auto 0;width:fit-content; }
+  .lobby .lobby-content { min-height:56dvh; background:#121318; }
+  .lobby[data-home=true] .lobby-content { background:#121318; padding:20px 4%; }
+  .lobby nav .mode { padding:18px 4%; }
+  .lobby[data-home=false] .masthead { padding-bottom:0; }
+}
+@media(max-width:760px) and (max-height:540px) {
+  .lobby { background:#101116; }
+  .showcase-controls { margin:0 auto; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .lobby nav .mode:hover { transform:none; }
+}

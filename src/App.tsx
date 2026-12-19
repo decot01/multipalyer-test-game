@@ -349,7 +349,7 @@ export default function App() {
       )}
 
       {screen === 'menu' && (
-        <main className="lobby">
+        <main className="lobby" data-home={section === 'Играть'}>
           <header className="masthead">
             <h1>BLOCK <span>RIVALS</span></h1>
             <span>Рекорд <b>{best.toLocaleString('ru-RU')}</b></span>
@@ -361,20 +361,29 @@ export default function App() {
               <button aria-label="Следующий враг" onClick={() => selectEnemy(selected + 1)}>→</button>
             </div>
               <section className="lobby-content">
-                <nav aria-label="Главное меню">
-                  {['Играть', 'Враги', 'Настройки', 'Управление'].map(name => (
-                    <button key={name} aria-pressed={section === name} onClick={() => setSection(name)}>{name}</button>
-                  ))}
-                </nav>
+                {section !== 'Играть' && <div className="subhead">
+                  <button onClick={() => setSection('Играть')}>← Назад</button>
+                  <h2>{section}</h2>
+                </div>}
                 {room && <p role="status">{room}</p>}
                 <div className="screen-body" key={section}>
-                {section === 'Играть' && <>
-                  <div className="solo-row">
-                    <div><h2>Выживание</h2><p>Один против волн ботов</p></div>
-                    <button className="primary" disabled={!ready} onClick={() => play()}>{ready ? 'В бой' : 'Загрузка…'}</button>
+                {section === 'Играть' && <nav aria-label="Главное меню">
+                  <button className="mode solo" disabled={!ready} onClick={() => play()}>
+                    <svg aria-hidden="true" viewBox="0 0 40 40"><path d="M6 20h28M20 6v28"/><circle cx="20" cy="20" r="13"/></svg>
+                    <span>{ready ? 'Выживание' : 'Загрузка…'}<small>Один против волн ботов</small></span>
+                  </button>
+                  <button className="mode" onClick={() => setSection('Дуэль 1 на 1')}>
+                    <svg aria-hidden="true" viewBox="0 0 40 40"><path d="M4 10l10 10L4 30m32-20L26 20l10 10M24 5l-8 30"/></svg>
+                    <span>Дуэль 1 на 1<small>Создать комнату или войти по коду</small></span>
+                  </button>
+                  <div className="utilities">
+                    {['Враги', 'Настройки', 'Управление'].map(name => (
+                      <button key={name} onClick={() => setSection(name)}>{name}</button>
+                    ))}
                   </div>
+                </nav>}
+                {section === 'Дуэль 1 на 1' && <>
                   <div className="duel-options">
-                    <h2>Дуэль 1 на 1</h2>
                     <div className="room-fields">
                       <label>Раундов<select value={rounds} onChange={e => setRounds(Number(e.target.value))}>
                         {Array.from({ length: 15 }, (_, i) => <option key={i}>{i + 1}</option>)}

@@ -2,6 +2,8 @@ services:
   - type: web
     name: block-rivals-duel
     runtime: node
+    branch: main
+    autoDeployTrigger: commit
     plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: node server.mjs

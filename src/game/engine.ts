@@ -95,13 +95,14 @@ export class Game {
     fragmentShader: `varying vec2 p;
       uniform float t;
       void main(){
-        float r=length(p), a=atan(p.y,p.x);
-        vec3 gold=vec3(1.,.51,.075);
-        vec3 col=vec3(.005,.006,.009)+vec3(.15,.115,.09)*exp(-r*r*.87);
-        float d=abs(r-1.22);
-        float arc=smoothstep(.03,.07,abs(sin(a*3.+t*.22)));
-        col+=gold*arc*(.23*exp(-d*15.)+1.6*(1.-smoothstep(.007,.013,d)));
-        col+=gold*.58*step(.91,fract(a*24./3.141593))*(1.-smoothstep(.012,.018,abs(r-1.28)));
+        float x=p.x-p.y*.36+.12*(1.-t);
+        float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+        float stripe=1.-smoothstep(.29,.295,abs(mod(x+.36,.72)-.36));
+        float mask=stripe*(1.-step(1.08,abs(x)));
+        vec3 wall=vec3(.041,.045,.055)*(.85+grain*.15);
+        vec3 paint=vec3(1.,.51,.065)*(.91+.09*grain);
+        vec3 col=mix(wall,paint,mask)*smoothstep(-1.6,.6,p.y);
+        col=mix(vec3(.005,.006,.009),col,smoothstep(-1.65,-.65,p.x));
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -894,9 +895,9 @@ export class Game {
     this.previewFog.near = compact ? 12 : 5
     this.previewFog.far = this.previewFog.near + 5
     this.showcase.fog = this.previewFog
-    camera.position.set(0, 1.36, compact ? 12 : 5.2)
-    camera.lookAt(0, 1.09, 0)
-    camera.setViewOffset(width, height, compact ? 0 : width * 0.235, compact ? height * 0.275 : 0, width, height)
+    camera.position.set(0, 1.22, compact ? 12 : 4.65)
+    camera.lookAt(0, 1, 0)
+    camera.setViewOffset(width, height, compact ? 0 : -width * .205, compact ? height * .275 : height * .035, width, height)
     this.roster.forEach((rig, i) => { rig.root.visible = i === this.previewIndex })
     const { root, torso, arms, head, legs } = this.roster[this.previewIndex]
     root.scale.setScalar(BOT_TYPES[this.previewIndex].s)
@@ -909,7 +910,7 @@ export class Game {
     this.stage.material.uniforms.t.value = pose
     const breath = Math.sin(pose * Math.PI)
     const enter = Math.exp(-age * 8) * Math.cos(age * 7)
-    root.rotation.y = .62 + pose * .08 - enter * .86
+    root.rotation.y = -.62 - pose * .08 + enter * .86
     torso.rotation.y = .045 * pose - .18 * enter
     torso.rotation.z = -.04 + breath * .009
     head.rotation.x = .055 + .19 * enter - breath * .015
@@ -918,7 +919,7 @@ export class Game {
     torso.position.y = 0.83 + breath * 0.012
     arms.rotation.x = .24 + breath * .025 + enter * .36
     arms.rotation.z = -.09 + .018 * breath
-    head.rotation.y = -.32 + pose * .12
+    head.rotation.y = .32 - pose * .12
     legs[0].hip.rotation.z = -0.13
     legs[1].hip.rotation.z = 0.13
     this.renderer.render(this.showcase, camera)
