@@ -1,7 +1,7 @@
 import { shotDamage } from './game/combat'
 import { setVolume } from './game/audio'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Game, WEAPONS, type GameEvent, type Hud } from './game/engine'
+import { BOT_TYPES, Game, WEAPONS, type GameEvent, type Hud } from './game/engine'
 import TouchControls from './TouchControls'
 
 const isTouch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
@@ -69,6 +69,13 @@ export default function App() {
     catch { return defaults }
   })
   const [lockFailed, setLockFailed] = useState(false)
+  const [selected, setSelected] = useState(0)
+  const enemy = BOT_TYPES[selected]
+  const selectEnemy = (index: number) => {
+    const next = (index + BOT_TYPES.length) % BOT_TYPES.length
+    setSelected(next)
+    if (gameRef.current) gameRef.current.previewIndex = next
+  }
   const [section, setSection] = useState('Играть')
   const [room, setRoom] = useState('')
   const [code, setCode] = useState('')
@@ -342,31 +349,27 @@ export default function App() {
 
       {screen === 'menu' && (
         <main className="lobby">
-          <div className="dashboard">
-            <header className="masthead">
-              <strong><i aria-hidden="true" />Block Rivals</strong>
-              <span>Рекорд <b>{best.toLocaleString('ru-RU')}</b></span>
-            </header>
-            <div className="workspace">
-              <div className="cover">
-                <h1>Block<br /><span>Rivals</span></h1>
-                <div className="arena-art" aria-hidden="true">
-                  {[1, 2, 1, 3, 2, 4, 1, 5, 2, 3, 2, 1, 2, 1, 1, 2].map((height, i) => (
-                    <i key={i} style={{ left: (i % 4 - Math.floor(i / 4)) * 12.5 + 37.5 + '%', bottom: (6 - i % 4 - Math.floor(i / 4)) * 6.25 + '%', height: height * 8 + '%' }} />
-                  ))}
-                </div>
-              </div>
+          <header className="masthead">
+            <h1>BLOCK <span>RIVALS</span></h1>
+            <span>Рекорд <b>{best.toLocaleString('ru-RU')}</b></span>
+          </header>
+          <div className="workspace">
+            <div className="showcase-controls">
+              <button aria-label="Предыдущий враг" onClick={() => selectEnemy(selected - 1)}>←</button>
+              <button className="enemy-name" onClick={() => setSection('Враги')}>{enemy.tag}</button>
+              <button aria-label="Следующий враг" onClick={() => selectEnemy(selected + 1)}>→</button>
+            </div>
               <section className="lobby-content">
                 <nav aria-label="Главное меню">
-                  {['Играть', 'Настройки', 'Управление'].map(name => (
+                  {['Играть', 'Враги', 'Настройки', 'Управление'].map(name => (
                     <button key={name} aria-pressed={section === name} onClick={() => setSection(name)}>{name}</button>
                   ))}
                 </nav>
                 {room && <p role="status">{room}</p>}
                 {section === 'Играть' && <>
                   <div className="solo-row">
-                    <div><h2>С ботами</h2><p>Бесконечные волны</p></div>
-                    <button className="primary" disabled={!ready} onClick={() => play()}>{ready ? 'Играть →' : 'Загрузка…'}</button>
+                    <div><h2>Выживание</h2><p>Волны ботов</p></div>
+                    <button className="primary" disabled={!ready} onClick={() => play()}>{ready ? 'В бой' : 'Загрузка…'}</button>
                   </div>
                   <div className="duel-options">
                     <h2>Дуэль <span>1 × 1</span></h2>
@@ -378,7 +381,7 @@ export default function App() {
                         {[50, 100, 150, 200].map(n => <option key={n} value={n}>{n} HP</option>)}
                       </select></label>
                     </div>
-                    <button className="primary" disabled={!ready} onClick={() => play('')}>Создать комнату</button>
+                    <button className="primary" disabled={!ready} onClick={() => play('')}>Создать дуэль</button>
                   </div>
                   <form onSubmit={e => { e.preventDefault(); if (ready && code.length === 6) play(code) }}>
                     <label htmlFor="room-code">Войти по коду</label>
@@ -388,11 +391,33 @@ export default function App() {
                     </div>
                   </form>
                 </>}
+                {section === 'Враги' && <div className="enemy-guide">
+                  <div className="enemy-picker">
+                    {BOT_TYPES.map((type, i) => <button key={type.tag} aria-pressed={i === selected} onClick={() => selectEnemy(i)}>{type.tag}</button>)}
+                  </div>
+                  <h2>{enemy.tag}</h2>
+                  <p>{[
+                    'Держит среднюю дистанцию и стреляет на ходу. Меняй направление между выстрелами.',
+                    'Быстро сокращает дистанцию. Уходи в сторону рывком и стреляй, пока он разворачивается.',
+                    'Отходит при сближении. Перебегай между укрытиями сразу после его выстрела.',
+                    'Долго держится под огнём и часто стреляет. Отступай за укрытие и целься в голову.'
+                  ][selected]}</p>
+                  <dl>
+                    {[
+                      ['Появляется с волны', enemy.wave],
+                      ['Базовое здоровье', enemy.hp + ' HP'],
+                      ['Урон за попадание', enemy.dmg],
+                      ['Скорость', enemy.speed + ' м/с'],
+                      ['Дистанция боя', enemy.range / 2 + '–' + enemy.range + ' м'],
+                      ['Средний интервал', enemy.rate + ' с']
+                    ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+                  </dl>
+                  <small>Базовые значения. С каждой волной растут здоровье, урон, скорость и точность.</small>
+                </div>}
                 {section === 'Настройки' && settings}
                 {section === 'Управление' && <Controls />}
               </section>
             </div>
-          </div>
         </main>
       )}
 

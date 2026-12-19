@@ -22,7 +22,7 @@ interface Ent {
   pos: THREE.Vector3; vel: THREE.Vector3; r: number; h: number
   ground: boolean; wx: number; wz: number; wallT: number; bounced: boolean
 }
-interface BotType { tag: string; speed: number; range: number; rate: number; dmg: number; hp: number; color: number; s: number }
+interface BotType { wave: number; tag: string; speed: number; range: number; rate: number; dmg: number; hp: number; color: number; s: number }
 interface Bot extends Ent {
   type: BotType; hp: number; maxHp: number; name: string; g: THREE.Group
   rig: ReturnType<Models['soldier']>; bar: THREE.Sprite; cd: number; seen: number; kick: number
@@ -30,11 +30,11 @@ interface Bot extends Ent {
 }
 interface Fx { m: THREE.Object3D; vel: THREE.Vector3 | null; life: number; spin: boolean }
 
-const BOT_TYPES: BotType[] = [
-  { tag: 'СТРЕЛОК', speed: 6, range: 16, rate: 0.5, dmg: 7, hp: 60, color: 0xff153e, s: 1 },
-  { tag: 'РАШЕР', speed: 9.5, range: 5, rate: 0.85, dmg: 13, hp: 45, color: 0xff3823, s: 0.95 },
-  { tag: 'СНАЙПЕР', speed: 4.5, range: 30, rate: 2.3, dmg: 26, hp: 50, color: 0xed1560, s: 1 },
-  { tag: 'ТАНК', speed: 4.2, range: 9, rate: 0.32, dmg: 6, hp: 190, color: 0xdc1438, s: 1.3 },
+export const BOT_TYPES: BotType[] = [
+  { wave: 1, tag: 'СТРЕЛОК', speed: 6, range: 16, rate: 0.5, dmg: 7, hp: 60, color: 0xff153e, s: 1 },
+  { wave: 2, tag: 'РАШЕР', speed: 9.5, range: 5, rate: 0.85, dmg: 13, hp: 45, color: 0xff3823, s: 0.95 },
+  { wave: 3, tag: 'СНАЙПЕР', speed: 4.5, range: 30, rate: 2.3, dmg: 26, hp: 50, color: 0xed1560, s: 1 },
+  { wave: 5, tag: 'ТАНК', speed: 4.2, range: 9, rate: 0.32, dmg: 6, hp: 190, color: 0xdc1438, s: 1.3 },
 ]
 const NAMES = ['xX_Slayer_Xx', 'noob_2015', 'ProGamer228', 'Kirill_YT', 'Dimon4ik', 'sn1per_wolf', 'Masha_UwU', 'Bacon_Hair', 'Guest_1337', 'Vanya_PRO', 'CoolKid_09', 'Shadow_X', 'Arbuz4ik', 'Pelmen_King', 'Kotik_Meow', 'TopDed_77', 'ne_bot_chestno', 'Lagger3000']
 const SPAWNS: [number, number][] = [[19, 8], [19, -8], [-19, 8], [-19, -8], [8, 19], [-8, 19], [8, -19], [-8, -19]]
@@ -81,6 +81,14 @@ export class Game {
   private wi = 0; private ammo = [30, 6, 5]; private fireCd = 0; private reloadT = 0
   private vmScene = new THREE.Scene(); private holder = new THREE.Group()
   private models = new Models()
+  previewIndex = 0
+  private showcase = new THREE.Scene()
+  private previewFog = new THREE.Fog(0xe9e6f4, 5, 12)
+  private previewCamera = new THREE.PerspectiveCamera(32, 1, 0.1, 50)
+  private roster = BOT_TYPES.map(type => this.models.soldier(type.color, type.s > 1, type.range >= 30))
+  private grid = new THREE.GridHelper(40, 80, 0xaaa1c1, 0xcac5d8)
+  private podium = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.09, 0.11, 64),
+    new THREE.MeshStandardMaterial({ color: 0xf6f5ff }))
   private viewWeapons = WEAPONS.map((weapon, i) => this.models.weapon(i, weapon.color))
   private vm = new THREE.Group(); private guns: THREE.Group[] = []; private flashT = 0; private bob = 0
   private flash = muzzleGlow()
@@ -119,6 +127,11 @@ export class Game {
     rim.position.set(-4, 2, -3)
     this.vmScene.add(rim)
     this.renderer.autoClear = false
+    this.showcase.background = new THREE.Color(0xe9e6f4)
+    this.podium.position.y = -0.055
+    this.grid.position.y = -0.11
+    this.showcase.add(this.grid, this.podium, vmSun.clone(), rim.clone(), new THREE.HemisphereLight(0xfffaff, 0xa59edb, 2))
+    for (const rig of this.roster) this.showcase.add(rig.root)
     this.camera.rotation.order = 'YXZ'
     this.buildLevel()
     this.buildGuns()
@@ -716,7 +729,7 @@ export class Game {
   }
 
   private spawnBot() {
-    const pool = BOT_TYPES.slice(0, this.level >= 5 ? 4 : Math.min(this.level, 3))
+    const pool = BOT_TYPES.filter(type => type.wave <= this.level)
     const b = this.makeBot(pool[Math.floor(Math.random() * pool.length)])
     const far = SPAWNS.filter(([x, z]) => Math.hypot(x - this.p.pos.x, z - this.p.pos.z) > 20)
     const [x, z] = (far.length ? far : SPAWNS)[Math.floor(Math.random() * (far.length || SPAWNS.length))]
@@ -778,6 +791,28 @@ export class Game {
   }
 
   // ---------- цикл ----------
+  private renderShowcase() {
+    const { clientWidth: width, clientHeight: height } = this.canvas
+    if (!width || !height) return
+    const compact = width <= 760
+    const camera = this.previewCamera
+    this.showcase.fog = compact ? null : this.previewFog
+    camera.position.set(0, 1.24, compact ? 12 : 5.2)
+    camera.lookAt(0, 1.09, 0)
+    camera.setViewOffset(width, height, compact ? 0 : width * 0.235, compact ? height * 0.275 : 0, width, height)
+    this.roster.forEach((rig, i) => { rig.root.visible = i === this.previewIndex })
+    const { root, torso, arms, head, legs } = this.roster[this.previewIndex]
+    const breath = Math.sin(this.time * 2)
+    root.scale.setScalar(BOT_TYPES[this.previewIndex].s > 1 ? 1.12 : BOT_TYPES[this.previewIndex].s)
+    root.rotation.y = 0.62 + Math.sin(this.time * 0.6) * 0.12
+    torso.position.y = 0.83 + breath * 0.012
+    arms.rotation.x = 0.28 + breath * 0.025
+    head.rotation.y = -0.32 + Math.sin(this.time * 0.85) * 0.16
+    legs[0].hip.rotation.z = -0.13
+    legs[1].hip.rotation.z = 0.13
+    this.renderer.render(this.showcase, camera)
+  }
+
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop)
     const dt = Math.min(0.05, (now - this.last) / 1000)
@@ -801,7 +836,8 @@ export class Game {
       if (this.state === 'over') this.updateFx(dt)
     }
     this.renderer.clear()
-    this.renderer.render(this.scene, this.camera)
+    if (this.state === 'menu') this.renderShowcase()
+    else this.renderer.render(this.scene, this.camera)
     if (this.state === 'play' && this.vm.visible) {
       this.renderer.clearDepth()
       this.renderer.render(this.vmScene, this.camera)
@@ -1149,6 +1185,9 @@ export class Game {
   dispose() {
     cancelAnimationFrame(this.raf)
     this.off.forEach(f => f())
+    this.grid.dispose()
+    this.podium.geometry.dispose()
+    this.podium.material.dispose()
     this.models.dispose()
     this.flash.material.map?.dispose()
     this.flash.material.dispose()
