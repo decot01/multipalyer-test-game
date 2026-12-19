@@ -94,8 +94,14 @@ export default function App() {
     }
     pause(true)
     setLockFailed(false)
-    try { await c.requestPointerLock() }
-    catch { setLockFailed(true) }
+    try {
+      try {
+        await c.requestPointerLock({ unadjustedMovement: true })
+      } catch (error) {
+        if (!(error instanceof DOMException) || error.name !== 'NotSupportedError') throw error
+        if (document.hasFocus() && screenRef.current === 'play') await c.requestPointerLock()
+      }
+    } catch { setLockFailed(true) }
   }, [pause])
 
   useEffect(() => {
@@ -139,12 +145,15 @@ export default function App() {
       if (document.pointerLockElement !== canvas) {
         if (screenRef.current === 'play' && !isTouch) pause(true)
       } else if (screenRef.current === 'play' && !document.hidden && document.hasFocus()) {
+        setLockFailed(false)
         pause(false)
       } else {
         document.exitPointerLock()
       }
     }
-    const onLockErr = () => { if (screenRef.current === 'play') setLockFailed(true) }
+    const onLockErr = () => {
+      if (screenRef.current === 'play' && document.pointerLockElement !== canvas) setLockFailed(true)
+    }
     const onLeave = (e: BeforeUnloadEvent) => {
       if (screenRef.current !== 'play') return
       e.preventDefault()

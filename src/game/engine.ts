@@ -1017,6 +1017,8 @@ export class Game {
   }
   look(dx: number, dy: number) {
     if (this.state !== 'play' || this.paused) return
+    // The camera is fixed during matchmaking and the round countdown.
+    if (this.duel && (!this.bots.length || performance.now() < this.duelStart)) return
     const s = 0.0023 * this.sens * this.zoomK
     this.yaw -= dx * s
     this.pitch = clamp(this.pitch - dy * s, -1.5, 1.5)
@@ -1056,7 +1058,9 @@ export class Game {
     on(window, 'keydown', (e: KeyboardEvent) => {
       if (!active() || e.metaKey) return
       if (e.altKey || e.code === 'AltLeft') {
-        if (!this.#aimUnlocked || document.pointerLockElement !== this.canvas) return
+        if (document.pointerLockElement !== this.canvas) return
+        if (e.code === 'AltLeft') e.preventDefault()
+        if (!this.#aimUnlocked) return
         if (e.code !== 'AltLeft' && !this.keys.has('AltLeft')) return
         if (e.code === 'AltLeft' || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) e.preventDefault()
       }
@@ -1075,18 +1079,38 @@ export class Game {
       else if (/^Digit[1-3]$/.test(e.code)) this.setWeapon(Number(e.code[5]) - 1)
     })
     on(window, 'keyup', (e: KeyboardEvent) => {
-      if (e.code === 'AltLeft' && this.keys.has('AltLeft')) e.preventDefault()
+      if (e.code === 'AltLeft' && document.pointerLockElement === this.canvas) e.preventDefault()
       this.keys.delete(e.code)
     })
     on(window, 'blur', () => { this.keys.clear(); this.mouseFire = false; this.mouseAds = false })
     on(window, 'resize', this.resize)
     const locked = () => document.pointerLockElement === this.canvas
-    on(document, 'mousemove', (e: MouseEvent) => {
-      if (!active() || !locked()) return
-      // Some browsers emit an outlying delta during cursor recentering.
-      if (Math.abs(e.movementX) > this.canvas.clientWidth / 2 ||
-          Math.abs(e.movementY) > this.canvas.clientHeight / 2) return
-      this.look(e.movementX, e.movementY)
+    let lockedAt = 0
+    let previousTime = 0
+    const resetMotion = () => {
+      lockedAt = performance.now()
+      previousTime = 0
+    }
+    on(document, 'pointerlockchange', resetMotion)
+    on(window, 'resize', resetMotion)
+    const motion = (sample: MouseEvent) => {
+      const { movementX: dx, movementY: dy, timeStamp } = sample
+      if (timeStamp < lockedAt || !Number.isFinite(dx) || !Number.isFinite(dy)) return
+      // Ignore the cursor warp at capture, then filter individual device reports.
+      const elapsed = previousTime ? clamp(timeStamp - previousTime, 1, 16) : 1
+      previousTime = timeStamp
+      if (timeStamp - lockedAt < 35) return
+      const limit = Math.min(300, 64 + 18 * elapsed)
+      if (Math.hypot(dx, dy) > limit) return
+      this.look(dx, dy)
+    }
+    on(document, 'PointerEvent' in window ? 'pointermove' : 'mousemove', (e: PointerEvent) => {
+      if (!active() || !locked() || document.hidden || !document.hasFocus()) return
+      if (e.pointerType && e.pointerType !== 'mouse') return
+      const samples = e.getCoalescedEvents?.()
+      if (samples?.length) {
+        for (const sample of samples) motion(sample)
+      } else motion(e)
     })
     on(this.canvas, 'mousedown', (e: MouseEvent) => {
       if (!active() || !locked()) return
