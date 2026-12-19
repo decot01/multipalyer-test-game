@@ -54,9 +54,13 @@ export class Models {
     this.piece(magazine, steel, 0.062, 0.14, 0.084, 0, -0.064, 0)
     this.piece(magazine, rubber, 0.07, 0.025, 0.094, 0, -0.13, 0)
     if (index === 2) {
-      this.piece(gun, rubber, 0.075, 0.075, 0.31, 0, 0.09, -0.095, true)
-      for (const z of [-0.23, 0.03]) this.piece(gun, steel, 0.093, 0.093, 0.06, 0, 0.09, z, true)
-      this.piece(gun, 0x090b0e, 0.075, 0.075, 0.005, 0, 0.09, 0.062, true)
+      for (const side of [-1, 1]) {
+        this.piece(gun, steel, 0.032, 0.07, 0.39, side * 0.042, 0.01, -0.65)
+        this.piece(gun, trim, 0.01, 0.022, 0.32, side * 0.059, 0.012, -0.65)
+      }
+      for (let i = 0; i < 4; i++) {
+        this.piece(gun, trim, 0.088, 0.088, 0.019, 0, 0.01, -0.54 - i * 0.078, true)
+      }
     } else {
       for (const side of [-1, 1]) this.piece(gun, rubber, 0.012, 0.048, 0.036, side * 0.028, 0.073, 0)
       this.piece(gun, rubber, 0.012, 0.055, 0.017, 0, 0.061, -0.48)
@@ -120,7 +124,6 @@ export class Models {
     }
     this.piece(arms, rubber, 0.15, 0.17, 0.49, 0, -0.035, 0.44)
     this.piece(arms, steel, 0.075, 0.075, sniper ? 0.58 : 0.26, 0, -0.02, 0.755, true)
-    if (sniper) this.piece(arms, rubber, 0.088, 0.088, 0.26, 0, 0.085, 0.43, true)
     const armor = this.finishes.get(trim)!
     armor.emissive.setHex(trim)
     armor.emissiveIntensity = 0.55

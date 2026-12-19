@@ -1,3 +1,4 @@
+import { shotDamage } from './game/combat'
 import { setVolume } from './game/audio'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Game, WEAPONS, type GameEvent, type Hud } from './game/engine'
@@ -228,7 +229,6 @@ export default function App() {
       ))}
     </div>
   )
-  const scoped = !!playing && h.ads && h.weapon === 2
   const game = gameRef.current
 
   return (
@@ -237,10 +237,6 @@ export default function App() {
 
       {playing && (
         <div className="pointer-events-none absolute inset-0 z-10">
-          {/* снайперский прицел */}
-          {scoped && (
-            <div className="absolute inset-0" style={{ background: 'radial-gradient(circle at center, transparent 0, transparent 34vmin, #090909 35vmin)' }} />
-          )}
           <div style={{ width: prefs.dot, height: prefs.dot }} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-[1.5px] ring-black/85" />
           <div className="absolute left-1/2 top-[calc(50%+24px)] flex -translate-x-1/2 flex-col items-center gap-1">
             <div className="flex w-20" aria-label="Выносливость">
@@ -254,6 +250,8 @@ export default function App() {
               <span className={h.ammo <= h.mag * 0.2 ? 'text-bad' : 'text-white'}>{h.ammo}</span>
               <span className="text-xs text-white/85"> / {h.mag}</span>
             </div>
+            {h.weapon === 2 && <span className="outline-sm whitespace-nowrap text-xs font-bold">{shotDamage(2, h.speed)} УРОНА</span>}
+            {h.aim && <span className="outline-sm text-xs font-bold">{h.aim}</span>}
             {h.reloading && <span className="outline-sm text-xs font-bold text-stam">ПЕРЕЗАРЯДКА</span>}
           </div>
           {hit && (

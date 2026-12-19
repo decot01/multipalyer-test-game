@@ -1,4 +1,4 @@
-import { arenaLayout, rayBox, WEAPONS } from './src/game/combat.ts'
+import { arenaLayout, rayBox, shotDamage, WEAPONS } from './src/game/combat.ts'
 ﻿import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { randomInt, createHash, timingSafeEqual } from 'node:crypto'
@@ -76,6 +76,7 @@ function resolveShot(socket, peer, msg, now) {
     x0: center.x-r, x1: center.x+r, z0: center.z-r, z1: center.z+r,
     y0: center.y+bottom*scale, y1: center.y+top*scale
   })
+  const baseDamage = shotDamage(weapon, msg.speed)
   let damage = 0
   let head = false
   for (const dir of rays) {
@@ -85,7 +86,7 @@ function resolveShot(socket, peer, msg, now) {
     const t = Math.min(skull, torso)
     if (!Number.isFinite(t) || walls.some(wall => rayBox(origin,dir,wall) <= t)) continue
     const falloff = weapon === 1 ? Math.max(0.25, Math.min(1,1.25-t/22)) : 1
-    damage += w.dmg * falloff * (skull <= torso ? 2 : 1)
+    damage += baseDamage * falloff * (skull <= torso ? 2 : 1)
     if (skull <= torso) head = true
   }
   socket.nextShot = Math.max(socket.nextShot, now) + w.rate*1000

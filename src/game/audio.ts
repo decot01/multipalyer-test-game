@@ -63,7 +63,11 @@ export const sfx = {
   shot(i: number) {
     if (i === 0) { noise(0.09, 0.9, 1800); tone(320, 90, 0.08, 'square', 0.25) }
     else if (i === 1) { noise(0.28, 1.2, 700, 0.4); tone(160, 40, 0.2, 'sawtooth', 0.4) }
-    else { noise(0.35, 1.1, 2600, 0.5); tone(520, 50, 0.3, 'sawtooth', 0.35) }
+    else {
+      noise(0.12, 0.65, 2000, 0.45)
+      tone(920, 120, 0.18, 'triangle', 0.5)
+      tone(160, 45, 0.24, 'sine', 0.55)
+    }
   },
   enemy: (vol: number) => { noise(0.07, 0.5 * vol, 1100); tone(220, 80, 0.07, 'square', 0.12 * vol) },
   hit: () => tone(900, 700, 0.05, 'square', 0.18),

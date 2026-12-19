@@ -1,8 +1,16 @@
 export const WEAPONS = [
-  { name: 'АВТОМАТ', dmg: 17, rate: 0.095, mag: 30, reload: 1.5, spread: 0.016, ads: 0.006, pellets: 1, zoom: 62, color: 0xff982f, kick: 0.012 },
-  { name: 'ДРОБОВИК', dmg: 11, rate: 0.8, mag: 6, reload: 1.9, spread: 0.075, ads: 0.055, pellets: 9, zoom: 70, color: 0xff642d, kick: 0.05 },
-  { name: 'СНАЙПЕРКА', dmg: 95, rate: 1.1, mag: 5, reload: 2.1, spread: 0.035, ads: 0.0005, pellets: 1, zoom: 26, color: 0xffbf55, kick: 0.045 },
+  { name: 'АВТОМАТ', dmg: 17, rate: 0.095, mag: 30, reload: 1.5, spread: 0.016, ads: 0.006, pellets: 1, color: 0xff982f, kick: 0.012 },
+  { name: 'ДРОБОВИК', dmg: 11, rate: 0.8, mag: 6, reload: 1.9, spread: 0.075, ads: 0.055, pellets: 9, color: 0xff642d, kick: 0.05 },
+  { name: 'ИМПУЛЬС', dmg: 25, rate: 0.62, mag: 8, reload: 1.65, spread: 0.005, ads: 0.002, pellets: 1, color: 0x53e4ff, kick: 0.032 },
 ]
+
+export function shotDamage(index: number, speed: number) {
+  const base = WEAPONS[index].dmg
+  if (index !== 2) return base
+  const capped = Number.isFinite(speed) ? Math.min(25, Math.max(0, speed)) : 0
+  return base + Math.round(capped * 4)
+}
+
 
 export interface Box { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; pad?: boolean }
 type Point = { x: number; y: number; z: number }

@@ -4,6 +4,7 @@ import { muzzleGlow, protoTexture, textSprite, tiledBox } from './textures'
 import { sfx } from './audio'
 
 export interface Hud {
+  aim?: string
   hp: number; ammo: number; mag: number; weapon: number; stamina: number
   score: number; level: number; left: number; combo: number
   reloading: boolean; ads: boolean; speed: number; sliding: boolean
@@ -15,7 +16,7 @@ export type GameEvent =
   | { type: 'hurt' }
   | { type: 'over'; score: number; level: number; kills: number; best: number }
 
-import { arenaLayout, rayBox, WEAPONS, type Box } from './combat'
+import { arenaLayout, rayBox, shotDamage, WEAPONS, type Box } from './combat'
 export { WEAPONS }
 interface Ent {
   pos: THREE.Vector3; vel: THREE.Vector3; r: number; h: number
@@ -65,7 +66,6 @@ export class Game {
   private haloMaterial = new THREE.MeshBasicMaterial({ color: 0xffdf8f, side: THREE.DoubleSide })
   private cube = new THREE.BoxGeometry(1, 1, 1)
   private p: Ent = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), r: 0.4, h: 1.7, ground: false, wx: 0, wz: 0, wallT: 0, bounced: false }
-  private zoomK = 1
   private yaw = 0; private pitch = 0; private eye = 1.55; private roll = 0; private recoil = 0
   private keys = new Set<string>()
   private mouseFire = false; private mouseAds = false
@@ -92,6 +92,7 @@ export class Game {
   private hudT = 0; private last = 0; private raf = 0; private time = 0
   private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private v3 = new THREE.Vector3()
   #aimUnlocked = false
+  private tracking = false
   private off: (() => void)[] = []
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -124,9 +125,11 @@ export class Game {
     this.bind()
     const tools = window as Window & { unlockAim?: (key: string) => Promise<string> }
     tools.unlockAim = async key => {
+      if (location.protocol === 'file:') return 'Открой игру через http://127.0.0.1:3000/'
       const response = await fetch('/owner/aim', {
-        method: 'POST', headers: { Authorization: key }, redirect: 'error'
-      })
+        method: 'POST', headers: { Authorization: key.trim() }, redirect: 'error'
+      }).catch(() => null)
+      if (!response || response.status >= 500) return 'Сервер проверки недоступен. Запусти npm start.'
       this.#aimUnlocked = response.status === 204
       return this.#aimUnlocked ? 'Прицеливание включено · удерживай левый Alt' : 'Доступ закрыт'
     }
@@ -270,7 +273,7 @@ export class Game {
   private trackTarget(dt: number) {
     const origin = this.camera.position
     const facing = this.v1.set(0, 0, -1).applyEuler(this.camera.rotation)
-    let best = Math.cos(THREE.MathUtils.degToRad(26))
+    let best = Math.cos(THREE.MathUtils.degToRad(43))
     let target: THREE.Vector3 | undefined
     for (const enemy of this.bots) {
       if (enemy.hp <= 0) continue
@@ -284,12 +287,13 @@ export class Game {
       best = alignment
       target = this.v3.copy(direction)
     }
-    if (!target) return
+    if (!target) return false
     const delta = Math.atan2(-target.x, -target.z) - this.yaw
     const blend = 1 - Math.exp(-32 * dt)
     this.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * blend
     const pitch = Math.asin(target.y) - this.recoil
     this.pitch += (clamp(pitch, -1.5, 1.5) - this.pitch) * blend
+    return true
   }
 
   private updatePlayer(dt: number) {
@@ -377,8 +381,7 @@ export class Game {
     if (p.pos.y < -20) { p.pos.set(0, 1, 15); p.vel.set(0, 0, 0) }
 
     // камера
-    const fovBase = this.fovFor(ads ? WEAPONS[this.wi].zoom : this.baseFov + Math.min(hs, 26) * 0.55)
-    this.zoomK = ads ? WEAPONS[this.wi].zoom / 85 : 1
+    const fovBase = this.fovFor(this.baseFov + Math.min(hs, 26) * 0.55)
     this.camera.fov += (fovBase - this.camera.fov) * Math.min(1, dt * 12)
     this.camera.updateProjectionMatrix()
     const crouch = wantSlide && p.ground && !this.sliding
@@ -389,13 +392,14 @@ export class Game {
     this.recoil *= Math.exp(-9 * dt)
     this.camera.position.set(p.pos.x, p.pos.y + this.eye - this.landing * 0.085, p.pos.z)
     this.camera.rotation.set(this.pitch + this.recoil, this.yaw, this.roll)
+    this.tracking = false
     if (this.#aimUnlocked && k.has('AltLeft')) {
-      this.trackTarget(dt)
+      this.tracking = this.trackTarget(dt)
       this.camera.rotation.set(this.pitch + this.recoil, this.yaw, this.roll)
     }
     this.holder.position.copy(this.camera.position)
     this.holder.quaternion.copy(this.camera.quaternion)
-    this.vm.visible = !(ads && this.wi === 2)
+    this.vm.visible = true
 
     // оружие
     this.fireCd -= dt
@@ -451,12 +455,14 @@ export class Game {
         this.scene.remove(m); this.packs.splice(i, 1)
       }
     }
-    this.hud.speed = hs
+    this.hud.speed = Math.hypot(p.vel.x, p.vel.z)
+    this.hud.aim = this.#aimUnlocked ? (this.tracking ? 'ЦЕЛЬ' : k.has('AltLeft') ? 'ПОИСК' : 'ALT') : ''
     this.hud.ads = ads
   }
 
   private fire(ads: boolean) {
     const w = WEAPONS[this.wi]
+    const speed = Math.hypot(this.p.vel.x, this.p.vel.z)
     if (this.reloadT > 0 || this.fireCd > 0) return
     if (this.ammo[this.wi] <= 0) { this.reload(); return }
     this.ammo[this.wi]--
@@ -493,13 +499,13 @@ export class Game {
       if (target) {
         const fall = this.wi === 1 ? clamp(1.25 - t / 22, 0.25, 1) : 1
         const h = hits.get(target) ?? { dmg: 0, head: false }
-        h.dmg += w.dmg * fall * (head ? 2 : 1); h.head = h.head || head
+        h.dmg += shotDamage(this.wi, speed) * fall * (head ? 2 : 1); h.head = h.head || head
         hits.set(target, h)
         this.burst(end, target.type.color, 2, 3)
       } else if (t < 220) this.burst(end, 0xffffff, 2, 2.5)
     }
     if (this.duel) {
-      this.send({ type: 'shot', weapon: this.wi, origin: o, target: this.bots[0].pos, rays })
+      this.send({ type: 'shot', weapon: this.wi, origin: o, target: this.bots[0].pos, rays, speed })
       return
     }
     hits.forEach((h, b) => this.damageBot(b, h.dmg, h.head))
@@ -982,6 +988,7 @@ export class Game {
   }
 
   private resetPlayer() {
+    const altHeld = this.keys.has('AltLeft') && document.pointerLockElement === this.canvas
     this.clearOpponent()
     this.p.ground = false
     this.p.bounced = false
@@ -1002,6 +1009,7 @@ export class Game {
     this.eye = 1.55
     this.sliding = false; this.dashT = 0; this.dashing = false; this.wantDash = false; this.jumpBuf = 0
     this.mouseFire = false; this.mouseAds = false; this.keys.clear()
+    if (altHeld) this.keys.add('AltLeft')
     this.setWeapon(0)
   }
   setPaused(v: boolean) {
@@ -1019,7 +1027,7 @@ export class Game {
     if (this.state !== 'play' || this.paused) return
     // The camera is fixed during matchmaking and the round countdown.
     if (this.duel && (!this.bots.length || performance.now() < this.duelStart)) return
-    const s = 0.0023 * this.sens * this.zoomK
+    const s = 0.0023 * this.sens
     this.yaw -= dx * s
     this.pitch = clamp(this.pitch - dy * s, -1.5, 1.5)
   }
@@ -1055,14 +1063,19 @@ export class Game {
       this.off.push(() => t.removeEventListener(k, f as EventListener, o))
     }
     const active = () => this.state === 'play' && !this.paused
+    // Capture Alt before browser menu shortcuts and restore its state after a round reset.
+    on(window, 'keydown', (e: KeyboardEvent) => {
+      if (!active() || document.pointerLockElement !== this.canvas) return
+      if (e.code !== 'AltLeft' && !(e.key === 'Alt' && e.location === 1)) return
+      e.preventDefault()
+      if (this.#aimUnlocked) this.keys.add('AltLeft')
+    }, { capture: true })
     on(window, 'keydown', (e: KeyboardEvent) => {
       if (!active() || e.metaKey) return
-      if (e.altKey || e.code === 'AltLeft') {
-        if (document.pointerLockElement !== this.canvas) return
-        if (e.code === 'AltLeft') e.preventDefault()
-        if (!this.#aimUnlocked) return
-        if (e.code !== 'AltLeft' && !this.keys.has('AltLeft')) return
-        if (e.code === 'AltLeft' || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) e.preventDefault()
+      if (e.code === 'AltLeft') return
+      if (e.altKey) {
+        if (!this.keys.has('AltLeft')) return
+        if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) e.preventDefault()
       }
       if (e.ctrlKey) {
         if (document.pointerLockElement !== this.canvas) return
@@ -1079,7 +1092,10 @@ export class Game {
       else if (/^Digit[1-3]$/.test(e.code)) this.setWeapon(Number(e.code[5]) - 1)
     })
     on(window, 'keyup', (e: KeyboardEvent) => {
-      if (e.code === 'AltLeft' && document.pointerLockElement === this.canvas) e.preventDefault()
+      if (e.code === 'AltLeft' || (e.key === 'Alt' && e.location === 1)) {
+        if (document.pointerLockElement === this.canvas) e.preventDefault()
+        this.keys.delete('AltLeft')
+      }
       this.keys.delete(e.code)
     })
     on(window, 'blur', () => { this.keys.clear(); this.mouseFire = false; this.mouseAds = false })
