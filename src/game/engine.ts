@@ -84,12 +84,35 @@ export class Game {
   private models = new Models()
   previewIndex = 0
   private showcase = new THREE.Scene()
-  private previewFog = new THREE.Fog(0xe9e6f4, 5, 12)
+  private previewFog = new THREE.Fog(0x101116, 5, 10)
+  private lastPreview = -1
+  private revealAt = 0
+  private stage = new THREE.Mesh(new THREE.PlaneGeometry(12, 8), new THREE.ShaderMaterial({
+    uniforms: { t: { value: 0 } },
+    vertexShader: `varying vec2 p;
+      void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec2 p;
+      uniform float t;
+      void main(){
+        float r=length(p), a=atan(p.y,p.x);
+        vec3 gold=vec3(1.,.51,.075);
+        vec3 col=vec3(.005,.006,.009)+vec3(.15,.115,.09)*exp(-r*r*.87);
+        float d=abs(r-1.22);
+        float arc=smoothstep(.03,.07,abs(sin(a*3.+t*.22)));
+        col+=gold*arc*(.23*exp(-d*15.)+1.6*(1.-smoothstep(.007,.013,d)));
+        col+=gold*.58*step(.91,fract(a*24./3.141593))*(1.-smoothstep(.012,.018,abs(r-1.28)));
+        gl_FragColor=vec4(col,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  }))
+  private trim = new THREE.Mesh(new THREE.RingGeometry(.987,1.005,96),
+    new THREE.MeshBasicMaterial({color:0xffbb48}))
   private previewCamera = new THREE.PerspectiveCamera(32, 1, 0.1, 50)
   private roster = BOT_TYPES.map(type => this.models.soldier(type.color, !!type.rival, type.range >= 30))
-  private grid = new THREE.GridHelper(40, 80, 0xaaa1c1, 0xcac5d8)
+  private grid = new THREE.GridHelper(40, 80, 0x594d3d, 0x282931)
   private podium = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.09, 0.11, 64),
-    new THREE.MeshStandardMaterial({ color: 0xf6f5ff }))
+    new THREE.MeshStandardMaterial({ color: 0x25262c, roughness: .48 }))
   private viewWeapons = WEAPONS.map((weapon, i) => this.models.weapon(i, weapon.color))
   private vm = new THREE.Group(); private guns: THREE.Group[] = []; private flashT = 0; private bob = 0
   private flash = muzzleGlow()
@@ -128,7 +151,13 @@ export class Game {
     rim.position.set(-4, 2, -3)
     this.vmScene.add(rim)
     this.renderer.autoClear = false
-    this.showcase.background = new THREE.Color(0xe9e6f4)
+    this.showcase.background = new THREE.Color(0x101116)
+    this.stage.position.set(0, 1.04, -1.35)
+    this.trim.rotation.x = -Math.PI / 2
+    this.trim.position.y = .002
+    const backlight = new THREE.PointLight(0xffad48, 7, 4)
+    backlight.position.set(-.65, 1.65, -.92)
+    this.showcase.add(this.stage, this.trim, backlight)
     this.podium.position.y = -0.055
     this.grid.position.y = -0.11
     this.showcase.add(this.grid, this.podium, vmSun.clone(), rim.clone(), new THREE.HemisphereLight(0xfffaff, 0xa59edb, 2))
@@ -426,19 +455,22 @@ export class Game {
     const running = p.ground && !this.sliding && !ads && !this.dashing
     this.strideBlend = THREE.MathUtils.damp(this.strideBlend, running ? Math.min(1, hs / 9) : 0, 12, dt)
     if (running) this.bob += dt * hs * 1.3
-    const reloadArc = Math.sin(Math.PI * Math.max(0, this.reloadT) / WEAPONS[this.wi].reload)
+    const reloadPhase = 1 - clamp(this.reloadT / WEAPONS[this.wi].reload, 0, 1)
+    const smooth = THREE.MathUtils.smoothstep
+    const reloadArc = smooth(reloadPhase, 0, .34) * (1 - smooth(reloadPhase, .65, 1))
+    const seat = Math.sin(Math.PI * smooth(reloadPhase, .64, .83))
     this.drawTime = Math.max(0, this.drawTime - dt)
     const draw = (this.drawTime / 0.25) ** 2
-    const drop = -0.09 * reloadArc - 0.24 * draw
+    const drop = -.065 * reloadArc - .24 * draw + .024 * seat
     const tilt = draw * 0.66 + reloadArc * 0.72 - (ads ? 0 : this.slideBlend * 0.38)
-    this.vm.rotation.z += (tilt - this.vm.rotation.z) * Math.min(1, dt * 13)
+    this.vm.rotation.z = THREE.MathUtils.damp(this.vm.rotation.z, tilt + Math.sin(this.bob + .5) * .028 * this.strideBlend, 16, dt)
     const { hand, magazine, bolt } = this.viewWeapons[this.wi]
     this.shotAge += dt
     const cycle = [0.09, 0.44, 0.64][this.wi]
     const pull = Math.sin(Math.PI * Math.min(1, this.shotAge / cycle))
     bolt.position.z = -0.103 + pull * 0.055
     const pump = this.wi === 1 ? pull * 0.095 : 0
-    const reach = reloadArc ** 3
+    const reach = smooth(reloadPhase, .14, .48) * (1 - smooth(reloadPhase, .52, .74))
     magazine.position.y = -0.04 - reach * 0.13
     hand.position.z = -0.38 + reach * 0.2 + pump
     hand.rotation.z = -0.45 * reach
@@ -448,13 +480,13 @@ export class Game {
     const sway = ads ? 0 : -mx * 0.055 + Math.sin(this.time * 2.4) * 0.006
     this.vm.rotation.y += (sway - this.vm.rotation.y) * Math.min(1, dt * 10)
     const tx = ads ? 0 : 0.26, ty = ads ? -0.115 : -0.24
-    const stepX = Math.sin(this.bob) * this.strideBlend * 0.014
-    const stepY = Math.cos(2 * this.bob) * this.strideBlend * 0.009
+    const stepX = Math.sin(this.bob) * this.strideBlend * .017 - reloadArc * .048
+    const stepY = Math.cos(2 * this.bob) * this.strideBlend * .011 + (ads ? 0 : .003 * Math.sin(this.time * 2.4))
     const dip = ads ? 0 : this.slideBlend * 0.042 + this.landing * 0.07
     this.vm.position.x = THREE.MathUtils.damp(this.vm.position.x, tx + stepX, 18, dt)
     this.vm.position.y = THREE.MathUtils.damp(this.vm.position.y, ty + drop + stepY - dip - clamp(p.vel.y, -8, 8) * 0.004, 18, dt)
-    this.vm.rotation.x = this.recoil * 1.5 - reloadArc * 0.45 - this.landing * 0.1
-    this.vm.position.z = -0.42 + this.recoil * 2.2
+    this.vm.rotation.x = this.recoil * 1.5 - reloadArc * .33 - this.landing * .1 + seat * .045
+    this.vm.position.z = -.42 + this.recoil * 2.2 + reloadArc * .06 - seat * .02
     this.flashT -= dt
     this.flash.visible = this.flashT > 0
     this.holder.updateMatrixWorld(true)
@@ -750,9 +782,10 @@ export class Game {
       const { legs, torso, arms, head } = b.rig
       for (let i = 0; i < legs.length; i++) {
         const phase = b.walk + i * Math.PI
-        const lift = b.ground ? Math.max(0, Math.cos(phase)) * stride : i ? 0.7 : 0.35
-        legs[i].hip.rotation.x = b.ground ? -Math.sin(phase) * stride * 0.57 - lift * 0.35 : -lift
-        legs[i].knee.rotation.x = 0.09 + lift * 0.9
+        const lift = b.ground ? Math.max(0, Math.cos(phase - .38)) * stride : i ? .7 : .35
+        const hip = b.ground ? -Math.sin(phase) * stride * .57 - lift * .35 : -lift
+        legs[i].hip.rotation.x = THREE.MathUtils.damp(legs[i].hip.rotation.x, hip, 32, dt)
+        legs[i].knee.rotation.x = THREE.MathUtils.damp(legs[i].knee.rotation.x, .09 + lift * 1.06, 30, dt)
       }
       const lean = clamp((b.vel.x * nz - b.vel.z * nx) * 0.023, -0.2, 0.2)
       torso.rotation.z += (lean - torso.rotation.z) * Math.min(1, dt * 9)
@@ -857,17 +890,32 @@ export class Game {
     if (!width || !height) return
     const compact = width <= 760
     const camera = this.previewCamera
-    this.showcase.fog = compact ? null : this.previewFog
-    camera.position.set(0, 1.24, compact ? 12 : 5.2)
+    this.stage.material.uniforms.t.value = this.time
+    this.previewFog.near = compact ? 12 : 5
+    this.previewFog.far = this.previewFog.near + 5
+    this.showcase.fog = this.previewFog
+    camera.position.set(0, 1.36, compact ? 12 : 5.2)
     camera.lookAt(0, 1.09, 0)
     camera.setViewOffset(width, height, compact ? 0 : width * 0.235, compact ? height * 0.275 : 0, width, height)
     this.roster.forEach((rig, i) => { rig.root.visible = i === this.previewIndex })
     const { root, torso, arms, head, legs } = this.roster[this.previewIndex]
     const breath = Math.sin(this.time * 2)
     root.scale.setScalar(BOT_TYPES[this.previewIndex].s)
-    root.rotation.y = 0.62 + Math.sin(this.time * 0.6) * 0.12
+    if (this.lastPreview !== this.previewIndex) {
+      this.lastPreview = this.previewIndex
+      this.revealAt = this.time
+    }
+    const age = this.time - this.revealAt
+    const enter = Math.exp(-age * 8) * Math.cos(age * 7)
+    root.rotation.y = .62 + Math.sin(this.time * .6) * .12 - enter * .86
+    torso.rotation.y = .045 * Math.sin(this.time * .85) - .18 * enter
+    torso.rotation.z = -.04 + breath * .009
+    head.rotation.x = .055 + .19 * enter - breath * .015
+    legs[0].hip.rotation.x = -.16
+    legs[0].knee.rotation.x = .23
     torso.position.y = 0.83 + breath * 0.012
-    arms.rotation.x = 0.28 + breath * 0.025
+    arms.rotation.x = .24 + breath * .025 + enter * .36
+    arms.rotation.z = -.09 + .018 * Math.sin(this.time * 1.6)
     head.rotation.y = -0.32 + Math.sin(this.time * 0.85) * 0.16
     legs[0].hip.rotation.z = -0.13
     legs[1].hip.rotation.z = 0.13
@@ -1247,6 +1295,10 @@ export class Game {
     cancelAnimationFrame(this.raf)
     this.off.forEach(f => f())
     this.grid.dispose()
+    this.stage.geometry.dispose()
+    this.stage.material.dispose()
+    this.trim.geometry.dispose()
+    this.trim.material.dispose()
     this.podium.geometry.dispose()
     this.podium.material.dispose()
     this.models.dispose()

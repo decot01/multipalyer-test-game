@@ -92,6 +92,8 @@ export class Models {
     this.piece(torso, rubber, 0.29, 0.16, 0.045, 0, 0.39, 0.19)
     this.piece(torso, ceramic, 0.15, 0.024, 0.018, 0, 0.39, 0.22)
     this.piece(torso, steel, 0.49, 0.1, 0.34, 0, 0.025, 0)
+    this.piece(torso, rubber, .225, .18, .21, 0, .59, 0)
+    this.piece(torso, steel, .31, .06, .27, 0, .55, 0)
     const head = joint(torso, 0, 0.64, 0)
     this.piece(head, trim, 0.39, 0.37, 0.38, 0, 0.17, 0)
     this.piece(head, 0x090b0d, 0.405, 0.145, 0.29, 0, 0.17, 0.075)

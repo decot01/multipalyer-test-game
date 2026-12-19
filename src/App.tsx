@@ -356,7 +356,7 @@ export default function App() {
           <div className="workspace">
             <div className="showcase-controls">
               <button aria-label="Предыдущий враг" onClick={() => selectEnemy(selected - 1)}>←</button>
-              <button className="enemy-name" onClick={() => setSection('Враги')}>{enemy.tag}</button>
+              <button className="enemy-name" onClick={() => setSection('Враги')}><span key={selected}>{enemy.tag}</span></button>
               <button aria-label="Следующий враг" onClick={() => selectEnemy(selected + 1)}>→</button>
             </div>
               <section className="lobby-content">
@@ -366,6 +366,7 @@ export default function App() {
                   ))}
                 </nav>
                 {room && <p role="status">{room}</p>}
+                <div className="screen-body" key={section}>
                 {section === 'Играть' && <>
                   <div className="solo-row">
                     <div><h2>Выживание</h2><p>Волны ботов</p></div>
@@ -416,6 +417,7 @@ export default function App() {
                 </div>}
                 {section === 'Настройки' && settings}
                 {section === 'Управление' && <Controls />}
+                </div>
               </section>
             </div>
         </main>
