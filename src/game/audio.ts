@@ -2,13 +2,19 @@
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
 
+let volume = 0.3
+export function setVolume(percent: number) {
+  volume = percent / 100
+  if (master) master.gain.value = volume
+}
+
 function ac(): AudioContext | null {
   try {
     if (!ctx) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       ctx = new AC()
       master = ctx.createGain()
-      master.gain.value = 0.3
+      master.gain.value = volume
       master.connect(ctx.destination)
     }
     if (ctx.state === 'suspended') void ctx.resume()

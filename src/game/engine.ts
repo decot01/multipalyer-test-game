@@ -15,13 +15,8 @@ export type GameEvent =
   | { type: 'hurt' }
   | { type: 'over'; score: number; level: number; kills: number; best: number }
 
-export const WEAPONS = [
-  { name: 'АВТОМАТ', dmg: 17, rate: 0.095, mag: 30, reload: 1.5, spread: 0.016, ads: 0.006, pellets: 1, zoom: 62, color: 0xff982f, kick: 0.012 },
-  { name: 'ДРОБОВИК', dmg: 11, rate: 0.8, mag: 6, reload: 1.9, spread: 0.075, ads: 0.055, pellets: 9, zoom: 70, color: 0xff642d, kick: 0.05 },
-  { name: 'СНАЙПЕРКА', dmg: 95, rate: 1.1, mag: 5, reload: 2.1, spread: 0.035, ads: 0.0005, pellets: 1, zoom: 26, color: 0xffbf55, kick: 0.045 },
-]
-
-interface Box { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; pad?: boolean }
+import { arenaLayout, rayBox, WEAPONS, type Box } from './combat'
+export { WEAPONS }
 interface Ent {
   pos: THREE.Vector3; vel: THREE.Vector3; r: number; h: number
   ground: boolean; wx: number; wz: number; wallT: number; bounced: boolean
@@ -45,27 +40,17 @@ const SPAWNS: [number, number][] = [[19, 8], [19, -8], [-19, 8], [-19, -8], [8, 
 const GRAV = 26
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
-function rayBox(o: THREE.Vector3, d: THREE.Vector3, b: Box): number {
-  let t0 = 0, t1 = Infinity
-  const ax = [o.x, d.x, b.x0, b.x1, o.y, d.y, b.y0, b.y1, o.z, d.z, b.z0, b.z1]
-  for (let i = 0; i < 12; i += 4) {
-    const p = ax[i], v = ax[i + 1]
-    if (Math.abs(v) < 1e-8) { if (p < ax[i + 2] || p > ax[i + 3]) return Infinity; continue }
-    let a = (ax[i + 2] - p) / v, c = (ax[i + 3] - p) / v
-    if (a > c) { const s = a; a = c; c = s }
-    if (a > t0) t0 = a
-    if (c < t1) t1 = c
-    if (t0 > t1) return Infinity
-  }
-  return t0
-}
-
 export class Game {
   hud: Hud = { hp: 100, ammo: 30, mag: 30, weapon: 0, stamina: 3, score: 0, level: 1, left: 0, combo: 0, reloading: false, ads: false, speed: 0, sliding: false }
   input = { mx: 0, mz: 0, fire: false, ads: false, slide: false }
   state: 'menu' | 'play' | 'over' = 'menu'
   paused = false
-  siphon = 0
+  baseFov = 84
+  roomRounds = 5
+  roomHP = 100
+  maxHP = 100
+  private epoch = 0
+  onRematch: (available: boolean) => void = () => {}
   sens = 1
   onHud: (h: Hud) => void = () => {}
   onEvent: (e: GameEvent) => void = () => {}
@@ -177,26 +162,7 @@ export class Game {
       }
       this.boxes.push({ x0: cx - w / 2, x1: cx + w / 2, y0, y1: y0 + h, z0: cz - d / 2, z1: cz + d / 2, pad })
     }
-    add(0, -1, 0, 46, 1, 46, 'dark')
-    for (const side of [-1, 1]) {
-      add(0, 0, side * 22.5, 46, 10, 1, 'light')
-      add(side * 22.5, 0, 0, 1, 10, 44, 'light')
-    }
-    add(0, 0, 0, 12, 2.5, 12, 'purple') // центральная платформа
-    add(0, 2.5, 0, 3, 1.2, 3, 'light')
-    for (const s of [-1, 1]) {
-      for (let i = 0; i < 4; i++) add(0, 0, s * (6.5 + i), 4, 2 - 0.5 * i, 1, 'light') // лестницы
-      add(s * 9, 0, 0, 3, 0.3, 3, 'green', true) // батуты к центру
-      add(s * 16, 0, 0, 2, 3.5, 7, 'orange')
-      add(s * 5, 0, -s * 16, 2, 5, 2, 'dark')
-      for (const t of [-1, 1]) {
-        const lane = s > 0 ? 'blue' : 'purple'
-        add(s * 12, 0, t * 11, 4, 2, 3, lane)
-        add(s * 8, 0, t * 13, 2, 1.15, 2, 'light')
-        add(s * 17, 0, t * 17, 6, 3, 6, lane)
-        add(s * 12, 0, t * 17, 2, 0.3, 2, 'green', true)
-      }
-    }
+    arenaLayout(add)
   }
 
   private buildGuns() {
@@ -376,7 +342,7 @@ export class Game {
     if (p.pos.y < -20) { p.pos.set(0, 1, 15); p.vel.set(0, 0, 0) }
 
     // камера
-    const fovBase = this.fovFor(ads ? WEAPONS[this.wi].zoom : 84 + Math.min(hs, 26) * 0.55)
+    const fovBase = this.fovFor(ads ? WEAPONS[this.wi].zoom : this.baseFov + Math.min(hs, 26) * 0.55)
     this.zoomK = ads ? WEAPONS[this.wi].zoom / 85 : 1
     this.camera.fov += (fovBase - this.camera.fov) * Math.min(1, dt * 12)
     this.camera.updateProjectionMatrix()
@@ -467,11 +433,13 @@ export class Game {
     this.flash.position.set(0, 0.01, mz)
     const muzzle = this.vm.localToWorld(this.v3.set(0, 0.01, mz))
     const spread = (ads ? w.ads : w.spread) * (this.p.ground ? 1 : 1.3)
+    const rays: THREE.Vector3[] = []
     const hits = new Map<Bot, { dmg: number; head: boolean }>()
     for (let i = 0; i < w.pellets; i++) {
       const d = this.camera.getWorldDirection(this.v1)
       d.x += (Math.random() - 0.5) * 2 * spread; d.y += (Math.random() - 0.5) * 2 * spread; d.z += (Math.random() - 0.5) * 2 * spread
       d.normalize()
+      if (this.duel) rays.push(d.clone())
       let t = this.rayWorld(o, d, 220), target: Bot | null = null, head = false
       for (const b of this.bots) {
         const s = b.type.s, hw = 0.28 * s, bw = 0.47 * s
@@ -492,7 +460,7 @@ export class Game {
       } else if (t < 220) this.burst(end, 0xffffff, 2, 2.5)
     }
     if (this.duel) {
-      this.send({ type: 'shot', weapon: this.wi, damage: hits.get(this.bots[0])?.dmg ?? 0 })
+      this.send({ type: 'shot', weapon: this.wi, origin: o, target: this.bots[0].pos, rays })
       return
     }
     hits.forEach((h, b) => this.damageBot(b, h.dmg, h.head))
@@ -525,11 +493,6 @@ export class Game {
     if (this.sliding) { pts += 30; tags.push('В ПОДКАТЕ') }
     pts = Math.round(pts * (1 + 0.25 * (this.combo - 1)) * (1 + 0.1 * (this.level - 1)))
     this.score += pts; this.kills++
-    const healed = Math.min(100 - this.hp, this.siphon)
-    if (healed > 0) {
-      this.hp += healed
-      tags.push('+' + Math.round(healed) + ' HP')
-    }
     sfx.kill()
     this.onEvent({ type: 'hit', head, kill: true, pts })
     this.onEvent({ type: 'feed', text: b.name, tag: tags.join(' · ') })
@@ -818,41 +781,95 @@ export class Game {
   onRoom: (status: string) => void = () => {}
 
   private send(message: object) {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message))
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ ...message, epoch: this.epoch }))
+  }
+
+  get awaitingRematch() { return this.duel && this.duelStart === Infinity && this.bots.length > 0 }
+
+  rematch() {
+    this.send({ type: 'ready' })
+    this.onRematch(false)
+    this.onRoom('Реванш · Ждём соперника')
+  }
+
+  private clearOpponent() {
+    for (const b of this.bots) {
+      this.scene.remove(b.g)
+      for (const child of b.g.children) {
+        if (child instanceof THREE.Sprite) {
+          child.material.map?.dispose()
+          child.material.dispose()
+        }
+      }
+    }
+    this.bots = []
   }
 
   disconnect() {
     const socket = this.socket
+    this.onRematch(false)
+    this.maxHP = 100
+    if (socket) this.clearOpponent()
     this.socket = undefined
     socket?.close()
   }
 
-  private connect(code: string) {
+  private connect(code: string, attempt = 0) {
     const url = new URL('/duel', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     if (url.port === '5173') url.port = '3000'
     const socket = new WebSocket(url)
     this.socket = socket
-    this.onRoom('Подключение…')
+    let roomCode = code
+    if (!attempt) this.onRoom('Подключение…')
     const finish = (text: string) => {
       if (this.socket !== socket) return
       this.disconnect()
       this.state = 'menu'
       this.onRoom(text)
     }
-    socket.onclose = () => finish('Нет связи с сервером')
-    socket.onopen = () => this.send({ type: 'join', code })
+    socket.onclose = () => {
+      if (this.socket !== socket) return
+      if (!roomCode || attempt >= 5) return finish('Нет связи с сервером')
+      this.clearOpponent()
+      this.onRematch(false)
+      this.vm.visible = false
+      this.onRoom('Восстанавливаем соединение · ' + roomCode)
+      setTimeout(() => {
+        if (this.socket === socket) this.connect(roomCode, attempt + 1)
+      }, 1000 * (attempt + 1))
+    }
+    socket.onopen = () => {
+      if (socket === this.socket) this.send({ type: 'join', code, rounds: this.roomRounds, hp: this.roomHP })
+    }
     socket.onmessage = event => {
       if (this.socket !== socket) return
       const msg = JSON.parse(event.data)
       if (msg.type === 'end') return finish(msg.result)
-      if (msg.type === 'room') this.onRoom('Код комнаты ' + msg.code + ' · Ждём соперника')
+      if (msg.type === 'room') {
+        roomCode = msg.code
+        attempt = 0
+        this.clearOpponent()
+        this.onRematch(false)
+        this.vm.visible = false
+        this.onRoom('Код ' + msg.code + ' · Раундов: ' + msg.rounds + ' · ' + msg.hp + ' HP · Ждём соперника')
+      }
+      if (msg.type === 'result') {
+        this.duelStart = Infinity
+        this.onRoom(msg.result + ' · ' + msg.score + ' : ' + msg.other)
+        this.onRematch(true)
+        document.exitPointerLock?.()
+      }
       if (msg.type === 'start') {
+        this.epoch = msg.epoch
+        this.resetPlayer()
+        this.maxHP = this.hp = msg.hp
+        this.onRematch(false)
         const z = msg.index ? -16 : 16
         this.p.pos.set(0, 0.05, z)
         this.yaw = msg.index ? Math.PI : 0
         const enemy = this.makeBot(BOT_TYPES[0])
-        enemy.hp = enemy.maxHp = 100
+        enemy.hp = enemy.maxHp = msg.hp
         enemy.pos.set(0, 0, -z)
         enemy.g.position.copy(enemy.pos)
         enemy.g.rotation.y = msg.index ? Math.PI : 0
@@ -860,8 +877,8 @@ export class Game {
         this.bots.push(enemy)
         this.duelStart = performance.now() + 3000
         this.nextPose = 0
-        this.onRoom('')
-        this.onEvent({ type: 'banner', text: 'ДУЭЛЬ 1 × 1', sub: 'Старт через 3 секунды' })
+        this.onRoom('Раунд ' + msg.round + '/' + msg.rounds + ' · ' + msg.score + ' : ' + msg.other)
+        this.onEvent({ type: 'banner', text: 'РАУНД ' + msg.round, sub: 'Старт через 3 секунды' })
         this.camera.position.set(0, 1.55, z)
         this.camera.rotation.set(0, this.yaw, 0)
         this.vm.visible = false
@@ -885,9 +902,11 @@ export class Game {
       }
       if (msg.type === 'confirm' && msg.hp < enemy.hp) {
         enemy.hp = msg.hp
-        enemy.bar.scale.x = 1.2 * msg.hp / 100
-        sfx.hit()
-        this.onEvent({ type: 'hit', head: false, kill: !msg.hp, pts: 0 })
+        enemy.bar.scale.x = 1.2 * msg.hp / enemy.maxHp
+        if (!msg.hp) sfx.kill()
+        else if (msg.head) sfx.head()
+        else sfx.hit()
+        this.onEvent({ type: 'hit', head: msg.head, kill: !msg.hp, pts: 0 })
       }
     }
   }
@@ -902,7 +921,7 @@ export class Game {
     enemy.rig.legs[0].hip.rotation.x = stride
     enemy.rig.legs[1].hip.rotation.x = -stride
     if (now < this.nextPose) return
-    this.nextPose = now + 33
+    this.nextPose = now + 20
     const { x, y, z } = this.p.pos
     this.send({ type: 'pose', x, y, z, yaw: this.yaw, pitch: this.pitch, low: this.p.h < 1.5 })
   }
@@ -910,7 +929,25 @@ export class Game {
   start(code?: string) {
     this.disconnect()
     sfx.unlock()
-    for (const b of this.bots) this.scene.remove(b.g)
+    this.resetPlayer()
+    this.paused = false
+    this.state = 'play'
+    this.hudT = 0
+    if (code === undefined) this.startLevel(1)
+    else {
+      this.toSpawn = 0
+      this.level = 1
+      this.vm.visible = false
+      this.connect(code)
+    }
+  }
+
+  private resetPlayer() {
+    this.clearOpponent()
+    this.p.ground = false
+    this.p.bounced = false
+    this.p.wallT = this.coyote = this.airJumps = 0
+    this.flash.visible = false
     for (const f of this.fx) this.scene.remove(f.m)
     for (const m of this.packs) this.scene.remove(m)
     this.bots = []; this.fx = []; this.packs = []
@@ -927,16 +964,6 @@ export class Game {
     this.sliding = false; this.dashT = 0; this.dashing = false; this.wantDash = false; this.jumpBuf = 0
     this.mouseFire = false; this.mouseAds = false; this.keys.clear()
     this.setWeapon(0)
-    this.paused = false
-    this.state = 'play'
-    this.hudT = 0
-    if (code === undefined) this.startLevel(1)
-    else {
-      this.toSpawn = 0
-      this.level = 1
-      this.vm.visible = false
-      this.connect(code)
-    }
   }
   setPaused(v: boolean) {
     this.paused = v

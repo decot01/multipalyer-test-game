@@ -1,3 +1,4 @@
+import { setVolume } from './game/audio'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Game, WEAPONS, type GameEvent, type Hud } from './game/engine'
 import TouchControls from './TouchControls'
@@ -58,16 +59,14 @@ function BigBtn({ onClick, children }: { onClick: () => void; children: ReactNod
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gameRef = useRef<Game | null>(null)
-  const [siphon, setSiphon] = useState(() => {
-    try {
-      const amount = Number(localStorage.getItem('br_siphon'))
-      return [10, 25, 50].includes(amount) ? amount : 0
-    } catch { return 0 }
+  const [rematch, setRematch] = useState(false)
+  const [rounds, setRounds] = useState(5)
+  const [health, setHealth] = useState(100)
+  const [prefs, setPrefs] = useState(() => {
+    const defaults = { fov: 84, volume: 30, dot: 5, sensitivity: 1 }
+    try { return { ...defaults, ...JSON.parse(localStorage.getItem('br_settings') || '{}') } as typeof defaults }
+    catch { return defaults }
   })
-  useEffect(() => {
-    if (gameRef.current) gameRef.current.siphon = siphon
-    try { localStorage.setItem('br_siphon', String(siphon)) } catch { /* storage unavailable */ }
-  }, [siphon])
   const [lockFailed, setLockFailed] = useState(false)
   const [room, setRoom] = useState('')
   const [code, setCode] = useState('')
@@ -80,7 +79,6 @@ export default function App() {
   const [hit, setHit] = useState<{ id: number; head: boolean; kill: boolean; pts: number } | null>(null)
   const [hurtId, setHurtId] = useState(0)
   const [result, setResult] = useState<Over | null>(null)
-  const [sens, setSens] = useState(1)
   const [best, setBest] = useState(readBest)
   const [ready, setReady] = useState(false)
 
@@ -104,6 +102,10 @@ export default function App() {
     const canvas = canvasRef.current!
     const g = new Game(canvas)
     gameRef.current = g
+    g.onRematch = available => {
+      setRematch(available)
+      if (available) pause(true)
+    }
     g.onRoom = text => {
       setRoom(text)
       if (g.state === 'menu') {
@@ -156,6 +158,7 @@ export default function App() {
       }
       if (e.code !== 'KeyP' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       e.preventDefault()
+      if (g.paused && g.awaitingRematch) return
       if (g.paused) void lock()
       else suspend()
     }
@@ -179,14 +182,22 @@ export default function App() {
     }
   }, [pause, lock])
 
-  useEffect(() => { if (gameRef.current) gameRef.current.sens = sens }, [sens])
+  useEffect(() => {
+    const game = gameRef.current
+    if (game) {
+      game.sens = prefs.sensitivity
+      game.baseFov = prefs.fov
+    }
+    setVolume(prefs.volume)
+    try { localStorage.setItem('br_settings', JSON.stringify(prefs)) } catch { /* private browsing */ }
+  }, [prefs])
 
   const play = (roomCode?: string) => {
     const g = gameRef.current
     if (!g) return
     setFeed([]); setResult(null); setHit(null); setBanner(null)
-    g.siphon = siphon
-    g.sens = sens
+    g.roomRounds = rounds
+    g.roomHP = health
     setRoom('')
     g.start(roomCode)
     setScreen('play')
@@ -198,14 +209,14 @@ export default function App() {
   const playing = screen === 'play' && h
   const settings = (
     <div className="settings">
-      <Sens value={sens} onChange={setSens} />
-      <label className="flex items-center justify-between text-sm font-bold">
-        СИФОН ЗА ФРАГ
-        <select className="rounded-md bg-ink px-3 py-1 text-stam" value={siphon} onChange={e => setSiphon(Number(e.target.value))}>
-          <option value={0}>Выкл.</option>
-          {[10, 25, 50].map(n => <option key={n} value={n}>+{n} HP</option>)}
-        </select>
-      </label>
+      <Sens value={prefs.sensitivity} onChange={sensitivity => setPrefs({ ...prefs, sensitivity })} />
+      {([['fov', 'Угол обзора', 65, 105], ['volume', 'Громкость', 0, 100], ['dot', 'Размер точки', 2, 10]] as const).map(([key, label, min, max]) => (
+        <label key={key} className="flex items-center gap-3 text-sm">
+          {label}
+          <input className="min-w-0 flex-1" type="range" min={min} max={max} value={prefs[key]} onChange={e => setPrefs({ ...prefs, [key]: Number(e.target.value) })} />
+          <span className="w-10 text-right tabular-nums">{prefs[key]}{key === 'volume' ? '%' : key === 'dot' ? 'px' : '°'}</span>
+        </label>
+      ))}
     </div>
   )
   const scoped = !!playing && h.ads && h.weapon === 2
@@ -221,7 +232,7 @@ export default function App() {
           {scoped && (
             <div className="absolute inset-0" style={{ background: 'radial-gradient(circle at center, transparent 0, transparent 34vmin, #090909 35vmin)' }} />
           )}
-          <div className="absolute left-1/2 top-1/2 size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-[1.5px] ring-black/85" />
+          <div style={{ width: prefs.dot, height: prefs.dot }} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-[1.5px] ring-black/85" />
           <div className="absolute left-1/2 top-[calc(50%+24px)] flex -translate-x-1/2 flex-col items-center gap-1">
             <div className="flex w-20" aria-label="Выносливость">
               {[0, 1, 2].map(i => (
@@ -252,7 +263,7 @@ export default function App() {
 
           {/* счёт и уровень */}
           <div className="absolute left-1/2 top-2 flex -translate-x-1/2 flex-col items-center sm:top-4">
-            {game?.duel ? <div className="frame px-4 py-2 text-center font-bold">{room || '1 × 1 · До первого фрага'}</div> :
+            {game?.duel ? <div className="frame px-4 py-2 text-center font-bold">{room}</div> :
             <div className="frame match-stats flex items-stretch">
               <div className="bg-proto px-3 py-1 text-center">
                 <div className="text-[10px] font-bold leading-none text-ink/80">УРОВЕНЬ</div>
@@ -300,7 +311,7 @@ export default function App() {
                 <span className="outline-sm font-display text-[11px] tabular-nums text-white/90">{h.speed.toFixed(0)} м/с{h.sliding ? ' · ПОДКАТ' : ''}</span>
               </div>
               <div className="health-track h-2 overflow-hidden bg-white/15">
-                <div className={`h-full transition-[width] duration-150 ${h.hp > 50 ? 'bg-good' : h.hp > 25 ? 'bg-stam' : 'bg-bad'}`} style={{ width: `${h.hp}%` }} />
+                <div className="h-full bg-good transition-[width] duration-150" style={{ width: (100 * h.hp / (game?.maxHP ?? 100)) + '%' }} />
               </div>
             </div>
 
@@ -328,6 +339,14 @@ export default function App() {
           {room && <p role="status" className="text-center font-bold">{room}</p>}
           <div className="action-row"><BigBtn onClick={() => play()}>{ready ? 'С БОТАМИ' : 'ЗАГРУЗКА…'}</BigBtn></div>
           <div className="grid gap-2">
+            <div className="flex flex-wrap justify-between gap-2 text-sm">
+              <label>Раундов <select className="p-1" value={rounds} onChange={e => setRounds(Number(e.target.value))}>
+                {Array.from({ length: 15 }, (_, i) => <option key={i}>{i + 1}</option>)}
+              </select></label>
+              <label>Здоровье <select className="p-1" value={health} onChange={e => setHealth(Number(e.target.value))}>
+                {[50, 100, 150, 200].map(n => <option key={n}>{n}</option>)}
+              </select></label>
+            </div>
             <button type="button" className="border border-white/40 py-2 font-bold hover:bg-white/10" onClick={() => play('')}>1 × 1 · Создать комнату</button>
             <form className="flex" onSubmit={e => { e.preventDefault(); if (code.length === 6) play(code) }}>
               <input aria-label="Код комнаты" className="min-w-0 flex-1 border border-white/30 bg-black px-3" placeholder="Код из 6 цифр" inputMode="numeric" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
@@ -347,7 +366,7 @@ export default function App() {
         <Panel>
           <h2 className="outline-txt text-center text-3xl">{game?.duel ? room || 'Дуэль продолжается' : 'ПАУЗА'}</h2>
           {lockFailed && <p role="status" className="mb-3 text-center text-sm">Браузер не захватил курсор. Нажмите «Продолжить», чтобы попробовать снова.</p>}
-          <BigBtn onClick={resume}>ПРОДОЛЖИТЬ</BigBtn>
+          {rematch ? <BigBtn onClick={() => { game?.rematch(); resume() }}>РЕВАНШ</BigBtn> : <BigBtn onClick={resume}>ПРОДОЛЖИТЬ</BigBtn>}
           {settings}
           <Controls />
           <button type="button" onClick={() => { game?.disconnect(); setRoom(''); pause(false); if (gameRef.current) gameRef.current.state = 'menu'; setScreen('menu') }} className="mt-4 w-full rounded-lg border-2 border-white/20 py-2.5 text-sm font-bold text-white/80 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">В меню</button>
