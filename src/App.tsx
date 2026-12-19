@@ -34,8 +34,8 @@ function Controls() {
 function Sens({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   return (
     <label className="flex items-center gap-3 text-sm text-white/85">
-      <span className="font-display text-xs tracking-wide">ЧУВСТВИТЕЛЬНОСТЬ</span>
-      <input type="range" min={0.3} max={2.5} step={0.1} value={value} onChange={e => onChange(Number(e.target.value))} className="h-6 flex-1" />
+      <span className="font-display text-xs tracking-wide">Чувствительность</span>
+      <input type="range" min={0.3} max={2.5} step={0.1} value={value} onChange={e => onChange(Number(e.target.value))} className="h-6 min-w-0 flex-1" />
       <span className="w-8 text-right tabular-nums">{value.toFixed(1)}</span>
     </label>
   )
@@ -69,6 +69,7 @@ export default function App() {
     catch { return defaults }
   })
   const [lockFailed, setLockFailed] = useState(false)
+  const [section, setSection] = useState('Играть')
   const [room, setRoom] = useState('')
   const [code, setCode] = useState('')
   const screenRef = useRef<'menu' | 'play' | 'over'>('menu')
@@ -116,6 +117,7 @@ export default function App() {
     g.onRoom = text => {
       setRoom(text)
       if (g.state === 'menu') {
+        setSection('Играть')
         setScreen('menu')
         pause(false)
         document.exitPointerLock?.()
@@ -339,34 +341,59 @@ export default function App() {
       )}
 
       {screen === 'menu' && (
-        <Panel>
-          <div className="text-center">
-            <h1 className="game-title">BLOCK<span>RIVALS</span></h1>
-          </div>
-          {room && <p role="status" className="text-center font-bold">{room}</p>}
-          <div className="action-row"><BigBtn onClick={() => play()}>{ready ? 'С БОТАМИ' : 'ЗАГРУЗКА…'}</BigBtn></div>
-          <div className="grid gap-2">
-            <div className="flex flex-wrap justify-between gap-2 text-sm">
-              <label>Раундов <select className="p-1" value={rounds} onChange={e => setRounds(Number(e.target.value))}>
-                {Array.from({ length: 15 }, (_, i) => <option key={i}>{i + 1}</option>)}
-              </select></label>
-              <label>Здоровье <select className="p-1" value={health} onChange={e => setHealth(Number(e.target.value))}>
-                {[50, 100, 150, 200].map(n => <option key={n}>{n}</option>)}
-              </select></label>
+        <main className="lobby">
+          <div className="dashboard">
+            <header className="masthead">
+              <strong><i aria-hidden="true" />Block Rivals</strong>
+              <span>Рекорд <b>{best.toLocaleString('ru-RU')}</b></span>
+            </header>
+            <div className="workspace">
+              <div className="cover">
+                <h1>Block<br /><span>Rivals</span></h1>
+                <div className="arena-art" aria-hidden="true">
+                  {[1, 2, 1, 3, 2, 4, 1, 5, 2, 3, 2, 1, 2, 1, 1, 2].map((height, i) => (
+                    <i key={i} style={{ left: (i % 4 - Math.floor(i / 4)) * 12.5 + 37.5 + '%', bottom: (6 - i % 4 - Math.floor(i / 4)) * 6.25 + '%', height: height * 8 + '%' }} />
+                  ))}
+                </div>
+              </div>
+              <section className="lobby-content">
+                <nav aria-label="Главное меню">
+                  {['Играть', 'Настройки', 'Управление'].map(name => (
+                    <button key={name} aria-pressed={section === name} onClick={() => setSection(name)}>{name}</button>
+                  ))}
+                </nav>
+                {room && <p role="status">{room}</p>}
+                {section === 'Играть' && <>
+                  <div className="solo-row">
+                    <div><h2>С ботами</h2><p>Бесконечные волны</p></div>
+                    <button className="primary" disabled={!ready} onClick={() => play()}>{ready ? 'Играть →' : 'Загрузка…'}</button>
+                  </div>
+                  <div className="duel-options">
+                    <h2>Дуэль <span>1 × 1</span></h2>
+                    <div className="room-fields">
+                      <label>Раундов<select value={rounds} onChange={e => setRounds(Number(e.target.value))}>
+                        {Array.from({ length: 15 }, (_, i) => <option key={i}>{i + 1}</option>)}
+                      </select></label>
+                      <label>Здоровье<select value={health} onChange={e => setHealth(Number(e.target.value))}>
+                        {[50, 100, 150, 200].map(n => <option key={n} value={n}>{n} HP</option>)}
+                      </select></label>
+                    </div>
+                    <button className="primary" disabled={!ready} onClick={() => play('')}>Создать комнату</button>
+                  </div>
+                  <form onSubmit={e => { e.preventDefault(); if (ready && code.length === 6) play(code) }}>
+                    <label htmlFor="room-code">Войти по коду</label>
+                    <div className="join-row">
+                      <input id="room-code" placeholder="6 цифр" inputMode="numeric" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+                      <button disabled={!ready || code.length !== 6}>Войти →</button>
+                    </div>
+                  </form>
+                </>}
+                {section === 'Настройки' && settings}
+                {section === 'Управление' && <Controls />}
+              </section>
             </div>
-            <button type="button" className="border border-white/40 py-2 font-bold hover:bg-white/10" onClick={() => play('')}>1 × 1 · Создать комнату</button>
-            <form className="flex" onSubmit={e => { e.preventDefault(); if (code.length === 6) play(code) }}>
-              <input aria-label="Код комнаты" className="min-w-0 flex-1 border border-white/30 bg-black px-3" placeholder="Код из 6 цифр" inputMode="numeric" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-              <button disabled={code.length !== 6} className="bg-white px-4 py-2 text-black disabled:opacity-40">Войти</button>
-            </form>
           </div>
-          <Controls />
-          {settings}
-          <div className="mt-4 flex items-center justify-between border-t-2 border-white/10 pt-3 text-sm">
-            <span className="text-white/60">Боты · бесконечные волны</span>
-            <span className="font-display text-proto">РЕКОРД {best}</span>
-          </div>
-        </Panel>
+        </main>
       )}
 
       {screen === 'play' && paused && (
