@@ -1,17 +1,23 @@
+export const SOLO_HP = 125
+export const DUEL_HP = 150
+export const DASH_SPEED = 25
+
 export const WEAPONS = [
-  { name: 'АВТОМАТ', dmg: 17, rate: 0.095, mag: 30, reload: 1.5, spread: 0.016, ads: 0.006, pellets: 1, color: 0xff982f, kick: 0.012 },
-  { name: 'ДРОБОВИК', dmg: 11, rate: 0.8, mag: 6, reload: 1.9, spread: 0.075, ads: 0.055, pellets: 9, color: 0xff642d, kick: 0.05 },
-  { name: 'ИМПУЛЬС', dmg: 18, rate: 0.62, mag: 8, reload: 1.65, spread: 0.005, ads: 0.002, pellets: 1, color: 0x53e4ff, kick: 0.032 },
+  { name: 'АВТОМАТ', dmg: 19, head: 32, rate: 0.1, mag: 30, reload: 1.5, spread: 0.016, ads: 0.006, pellets: 1, color: 0xff982f, kick: 0.012 },
+  { name: 'ДРОБОВИК', dmg: 12, head: 15, rate: 0.76, mag: 6, reload: 1.9, spread: 0.075, ads: 0.055, pellets: 9, color: 0xff642d, kick: 0.05 },
+  { name: 'ИМПУЛЬС', dmg: 25, head: 31, rate: 0.85, mag: 6, reload: 1.85, spread: 0.005, ads: 0.002, pellets: 1, color: 0x53e4ff, kick: 0.032 },
 ]
 
-export function shotDamage(index: number, speed: number, head = false) {
-  const base = WEAPONS[index].dmg
-  if (index !== 2) return head ? base * 2 : base
-  const capped = Number.isFinite(speed) ? Math.min(25, Math.max(0, speed)) : 0
-  const damage = base + Math.round(capped * 17 / 25)
-  return head ? Math.round(damage * 1.25) : damage
-}
+export function shotDamage(index: number, speed: number, head = false, distance = 0) {
+  const weapon = WEAPONS[index]
+  const base = head ? weapon.head : weapon.dmg
+  if (index === 1) return base * Math.max(0.25, Math.min(1, 1.25 - distance / 22))
+  if (index !== 2) return base
 
+  // Reserve the largest bonus for the short window at dash speed.
+  const fraction = Number.isFinite(speed) ? Math.min(1, Math.max(0, speed / DASH_SPEED)) : 0
+  return Math.round(base + (150 - base) * fraction ** 2.5)
+}
 
 export interface Box { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; pad?: boolean }
 type Point = { x: number; y: number; z: number }

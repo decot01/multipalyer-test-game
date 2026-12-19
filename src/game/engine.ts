@@ -16,7 +16,7 @@ export type GameEvent =
   | { type: 'hurt' }
   | { type: 'over'; score: number; level: number; kills: number; best: number }
 
-import { arenaLayout, rayBox, shotDamage, WEAPONS, type Box } from './combat'
+import { arenaLayout, rayBox, shotDamage, DASH_SPEED, DUEL_HP, SOLO_HP, WEAPONS, type Box } from './combat'
 export { WEAPONS }
 interface Ent {
   pos: THREE.Vector3; vel: THREE.Vector3; r: number; h: number
@@ -32,10 +32,10 @@ interface Bot extends Ent {
 interface Fx { m: THREE.Object3D; vel: THREE.Vector3 | null; life: number; spin: boolean }
 
 export const BOT_TYPES: BotType[] = [
-  { wave: 1, tag: 'СТРЕЛОК', speed: 6, range: 16, rate: 0.5, dmg: 7, hp: 60, color: 0xff153e, s: 1 },
-  { wave: 2, tag: 'РАШЕР', speed: 9.5, range: 5, rate: 0.85, dmg: 13, hp: 45, color: 0xff3823, s: 0.95 },
-  { wave: 3, tag: 'СНАЙПЕР', speed: 4.5, range: 30, rate: 2.3, dmg: 26, hp: 50, color: 0xed1560, s: 1 },
-  { wave: 5, tag: 'ВЕКТОР', rival: true, speed: 9, range: 13, rate: 0.14, dmg: 9, hp: 100, color: 0x116fe8, s: 1 },
+  { wave: 1, tag: 'СТРЕЛОК', speed: 6, range: 16, rate: 0.5, dmg: 7, hp: 80, color: 0xff153e, s: 1 },
+  { wave: 2, tag: 'РАШЕР', speed: 9.5, range: 5, rate: 0.85, dmg: 13, hp: 60, color: 0xff3823, s: 0.95 },
+  { wave: 3, tag: 'СНАЙПЕР', speed: 4.5, range: 30, rate: 2.3, dmg: 26, hp: 70, color: 0xed1560, s: 1 },
+  { wave: 5, tag: 'ВЕКТОР', rival: true, speed: 9, range: 13, rate: 0.14, dmg: 9, hp: 115, color: 0x116fe8, s: 1 },
 ]
 const NAMES = ['xX_Slayer_Xx', 'noob_2015', 'ProGamer228', 'Kirill_YT', 'Dimon4ik', 'sn1per_wolf', 'Masha_UwU', 'Bacon_Hair', 'Guest_1337', 'Vanya_PRO', 'CoolKid_09', 'Shadow_X', 'Arbuz4ik', 'Pelmen_King', 'Kotik_Meow', 'TopDed_77', 'ne_bot_chestno', 'Lagger3000']
 const SPAWNS: [number, number][] = [[19, 8], [19, -8], [-19, 8], [-19, -8], [8, 19], [-8, 19], [8, -19], [-8, -19]]
@@ -43,14 +43,14 @@ const GRAV = 26
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
 export class Game {
-  hud: Hud = { hp: 100, ammo: 30, mag: 30, weapon: 0, stamina: 3, score: 0, level: 1, left: 0, combo: 0, reloading: false, ads: false, speed: 0, sliding: false }
+  hud: Hud = { hp: SOLO_HP, ammo: 30, mag: 30, weapon: 0, stamina: 3, score: 0, level: 1, left: 0, combo: 0, reloading: false, ads: false, speed: 0, sliding: false }
   input = { mx: 0, mz: 0, fire: false, ads: false, slide: false }
   state: 'menu' | 'play' | 'over' = 'menu'
   paused = false
   baseFov = 84
   roomRounds = 5
-  roomHP = 100
-  maxHP = 100
+  roomHP = DUEL_HP
+  maxHP = SOLO_HP
   private epoch = 0
   onRematch: (available: boolean) => void = () => {}
   sens = 1
@@ -78,7 +78,7 @@ export class Game {
   private landing = 0
   private strideBlend = 0
   private sliding = false; private slideCd = 0
-  private stamina = 3; private hp = 100; private sinceHurt = 0
+  private stamina = 3; private hp = SOLO_HP; private sinceHurt = 0
   private wi = 0; private ammo = [30, 6, 5]; private fireCd = 0; private reloadT = 0
   private vmScene = new THREE.Scene(); private holder = new THREE.Group()
   private models = new Models()
@@ -360,7 +360,7 @@ export class Game {
         let dx = wx, dz = wz
         if (len < 0.1) { dx = -sin; dz = -cos }
         const l = Math.hypot(dx, dz)
-        p.vel.x = (dx / l) * 25; p.vel.z = (dz / l) * 25
+        p.vel.x = (dx / l) * DASH_SPEED; p.vel.z = (dz / l) * DASH_SPEED
         if (!p.ground) p.vel.y = Math.max(p.vel.y, 2.5)
         this.dashT = 0.16; this.dashing = true; this.stamina -= 1; this.sliding = false
         sfx.dash()
@@ -461,12 +461,12 @@ export class Game {
 
     // здоровье
     this.sinceHurt += dt
-    if (!this.duel && this.sinceHurt > 5 && this.hp < 100) this.hp = Math.min(100, this.hp + dt * 9)
+    if (!this.duel && this.sinceHurt > 5 && this.hp < this.maxHP) this.hp = Math.min(this.maxHP, this.hp + dt * 9)
     for (let i = this.packs.length - 1; i >= 0; i--) {
       const m = this.packs[i]
       m.rotation.y += dt * 2.5
       if (m.position.distanceToSquared(this.camera.position) < 4.5) {
-        this.hp = Math.min(100, this.hp + 35); sfx.pickup()
+        this.hp = Math.min(this.maxHP, this.hp + 35); sfx.pickup()
         this.scene.remove(m); this.packs.splice(i, 1)
       }
     }
@@ -512,9 +512,8 @@ export class Game {
       const end = this.v2.copy(o).addScaledVector(d, t)
       this.tracer(muzzle, end, 0xffd888)
       if (target) {
-        const fall = this.wi === 1 ? clamp(1.25 - t / 22, 0.25, 1) : 1
         const h = hits.get(target) ?? { dmg: 0, head: false }
-        h.dmg += shotDamage(this.wi, speed, head) * fall; h.head = h.head || head
+        h.dmg += shotDamage(this.wi, speed, head, t); h.head = h.head || head
         hits.set(target, h)
         this.burst(end, target.type.color, 2, 3)
       } else if (t < 220) this.burst(end, 0xffffff, 2, 2.5)
@@ -820,7 +819,7 @@ export class Game {
     if (this.toSpawn === 0 && this.bots.length === 0 && this.inter <= 0) {
       const bonus = 250 * this.level
       this.score += bonus
-      this.hp = Math.min(100, this.hp + 30)
+      this.hp = Math.min(this.maxHP, this.hp + 30)
       this.inter = 3.2
       sfx.pickup()
       this.onEvent({ type: 'banner', text: 'УРОВЕНЬ ПРОЙДЕН', sub: `Бонус +${bonus}` })
@@ -951,7 +950,7 @@ export class Game {
   disconnect() {
     const socket = this.socket
     this.onRematch(false)
-    this.maxHP = 100
+    this.maxHP = SOLO_HP
     if (socket) this.clearOpponent()
     this.socket = undefined
     socket?.close()
@@ -1097,7 +1096,7 @@ export class Game {
     this.bots = []; this.fx = []; this.packs = []
     this.p.pos.set(0, 0.05, 16); this.p.vel.set(0, 0, 0); this.p.h = 1.7
     this.yaw = 0; this.pitch = 0; this.recoil = 0; this.roll = 0
-    this.hp = 100; this.stamina = 3; this.score = 0; this.kills = 0; this.combo = 0; this.comboT = 0
+    this.hp = this.maxHP; this.stamina = 3; this.score = 0; this.kills = 0; this.combo = 0; this.comboT = 0
     this.ammo = WEAPONS.map(w => w.mag); this.reloadT = 0; this.fireCd = 0.3
     this.slideCd = 0
     this.slideBuffer = 0

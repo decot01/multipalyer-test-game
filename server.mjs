@@ -1,4 +1,4 @@
-import { arenaLayout, rayBox, shotDamage, WEAPONS } from './src/game/combat.ts'
+import { arenaLayout, rayBox, DUEL_HP, shotDamage, WEAPONS } from './src/game/combat.ts'
 ﻿import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { randomInt, createHash, timingSafeEqual } from 'node:crypto'
@@ -84,8 +84,7 @@ function resolveShot(socket, peer, msg, now) {
     const torso = rayBox(origin, dir, box(0.47,0,1.4))
     const t = Math.min(skull, torso)
     if (!Number.isFinite(t) || walls.some(wall => rayBox(origin,dir,wall) <= t)) continue
-    const falloff = weapon === 1 ? Math.max(0.25, Math.min(1,1.25-t/22)) : 1
-    damage += shotDamage(weapon, msg.speed, skull <= torso) * falloff
+    damage += shotDamage(weapon, msg.speed, skull <= torso, t)
     if (skull <= torso) head = true
   }
   socket.nextShot = Math.max(socket.nextShot, now) + w.rate*1000
@@ -129,7 +128,7 @@ sockets.on('connection', socket => {
       if (!code) {
         do { code = String(randomInt(100000, 1000000)) } while (rooms.has(code))
         const rounds = Number.isInteger(msg.rounds) && msg.rounds >= 1 && msg.rounds <= 15 ? msg.rounds : 5
-        const hp = [50,100,150,200].includes(msg.hp) ? msg.hp : 100
+        const hp = [50,100,150,200].includes(msg.hp) ? msg.hp : DUEL_HP
         rooms.set(code, { code, players: [], start: 0, round: 0, epoch: 0, rounds, hp })
       }
       const room = rooms.get(code)

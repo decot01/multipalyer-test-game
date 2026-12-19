@@ -1,4 +1,4 @@
-import { shotDamage } from './game/combat'
+import { DUEL_HP, shotDamage } from './game/combat'
 import { setVolume } from './game/audio'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BOT_TYPES, Game, WEAPONS, type GameEvent, type Hud } from './game/engine'
@@ -62,7 +62,7 @@ export default function App() {
   const gameRef = useRef<Game | null>(null)
   const [rematch, setRematch] = useState(false)
   const [rounds, setRounds] = useState(5)
-  const [health, setHealth] = useState(100)
+  const [health, setHealth] = useState(DUEL_HP)
   const [prefs, setPrefs] = useState(() => {
     const defaults = { fov: 84, volume: 30, dot: 5, sensitivity: 1 }
     try { return { ...defaults, ...JSON.parse(localStorage.getItem('br_settings') || '{}') } as typeof defaults }
@@ -275,7 +275,7 @@ export default function App() {
           )}
           {/* урон */}
           {hurtId > 0 && <div key={hurtId} className="hurt-fx absolute inset-0" style={{ boxShadow: 'inset 0 0 140px 50px rgba(0,0,0,.75)' }} />}
-          {h.hp < 30 && <div className="absolute inset-0" style={{ boxShadow: 'inset 0 0 120px 30px rgba(0,0,0,.45)' }} />}
+          {h.hp < (game?.maxHP ?? 100) * 0.3 && <div className="absolute inset-0" style={{ boxShadow: 'inset 0 0 120px 30px rgba(0,0,0,.45)' }} />}
 
           {/* счёт и уровень */}
           <div className="absolute left-1/2 top-2 flex -translate-x-1/2 flex-col items-center sm:top-4">
